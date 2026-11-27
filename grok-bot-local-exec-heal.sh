@@ -1738,19 +1738,8 @@ if [[ "${NEED_HEAL}" != "1" ]]; then
   exit 0
 fi
 
-# A dead process alone cannot distinguish a crash from a deliberate app quit.
-# Require a primary crash report for this PID after its last heartbeat. Requests
-# also cannot override an observed quit marker. Missing proof stays observe-only.
-if [[ "${ALIVE:-0}" != "1" ]] && [[ "${HEAL_TEST_MODE:-}" != "1" || "${HEAL_TEST_PROCESS_DOWN_PROVEN:-}" != "1" ]]; then
-  crash_dir="${GROK_CRASH_DIR:-$HOME/Library/Logs/DiagnosticReports}"
-  watch_py="$LATCH_DIR/bin/codex-watch.py"
-  if [[ -L "$watch_py" || ! -f "$watch_py" ]] || ! "$PYTHON" "$watch_py" grok-crash "$crash_dir" "${HEARTBEAT_AT_MS:-0}" "${PID:-0}"; then
-    READINESS="crash_required"
-    ESCALATE_HINT="Absent app has no matching crash evidence; respect a possible intentional quit. Open it manually to resume."
-    write_state "observe" "$REASON" "none"
-    exit 0
-  fi
-fi
+# Confirmed absence can recover in active mode. Recorded intentional quits
+# are screened at inspection, and every restart still passes the guard below.
 
 restart_guard_check "$REASON" "${PID:-}" "grok"
 GROK_GUARD_RESULT="$GUARD_RESULT"

@@ -66,7 +66,7 @@ PID. Frozen timestamps and socket counts alone remain observe-only, even in acti
 
 | Signal on the Mac | Action |
 |---|---|
-| Main process not alive | Require a matching primary crash report for that PID after its last heartbeat; otherwise observe a possible intentional quit |
+| Main process not alive | Relaunch on confirmed process absence in active mode, subject to continuity and the restart guard. A recorded intentional quit still blocks recovery. |
 | Newest dune-reliability heartbeat older than `HEARTBEAT_STALE_SEC` (180s) | Relaunch |
 | `bootOutcome` present and not `ready` | Relaunch |
 | Same pid and the same `heartbeatAtMs` for ≥ `STUCK_SEC` (120s) | Observe only (`heartbeat_frozen`); never restart authorization |
@@ -149,10 +149,12 @@ python3 prepare-install.py .latch-local/maintenance-candidate --check
 
 The complete policy, future install command, protected maintenance sequence and
 rollback are in [the maintenance packet](docs/1.6.0/MAINTENANCE-CANDIDATE.md).
-Live installation now requires `INSTALL_MAINTENANCE_CONFIRMED=1` and an existing
-maintenance hold, and waits for the watchdog to be unloaded before replacing
-executables. It never runs `launchctl enable`, removes controls, or takes a second
-watchdog tick. A disabled job remains the owner's decision. macOS only.
+A fresh install does not require an existing hold or maintenance flag when there
+are no installed kit files and launchd confirms the job is absent. Replacing an
+installed kit still requires `INSTALL_MAINTENANCE_CONFIRMED=1`, an existing
+hold, and an unloaded watchdog. The installer never runs `launchctl enable`,
+removes controls, or takes a second watchdog tick. Live installation is macOS-only;
+candidate preparation also works on Linux.
 
 For the first live week, set `HELPER_EXPECTED=2`. Put it in the LaunchAgent plist so a reinstall keeps it, the same way `BEACON_*` is kept. The template does not pin the key. `install.sh` preserves an existing `HELPER_EXPECTED` (`T-install-preserves-helper-env`).
 
@@ -262,7 +264,7 @@ Cursor is not relaunched unless `HEAL_CURSOR=1`. The local-exec path is Grok Bot
 
 ## Risk
 
-An observed Grok quit request blocks recovery, including local and beacon requests. An absent Grok process requires matching crash evidence; absence alone stays down. Codex/ChatGPT normal exits stay down under production crash-only policy. Disable, hold and desktop pause controls are rechecked before app actions and during waits; controls cannot retract an OS command already issued. A gentle Grok relaunch can interrupt work, so active maintenance still requires protected work and an approved window. The guard caps each app key at three attempts per rolling hour. A normal OS shutdown, revoked permission, sign-out or network outage is not something this kit overrides.
+An observed Grok quit request blocks recovery, including local and beacon requests. In active mode, a confirmed absent Grok process can recover without a crash report; an unknown process identity is still observe-only. Codex/ChatGPT normal exits stay down under production crash-only policy. Disable, hold and desktop pause controls are rechecked before app actions and during waits; controls cannot retract an OS command already issued. A gentle Grok relaunch can interrupt work, so active maintenance still requires protected work and an approved window. The guard caps each app key at three attempts per rolling hour. A normal OS shutdown, revoked permission, sign-out or network outage is not something this kit overrides.
 
 ## Optional: worker-beacon poll (1.4.0, off by default)
 

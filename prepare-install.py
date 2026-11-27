@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 SOURCES = ('install.sh', 'grok-bot-local-exec-heal.sh', 'grok-bot-restart-guard.py',
            'codex-watch.py', 'com.latch.grok-bot-local-exec-heal.plist.tmpl', 'VERSION')
 POLICY = {'RECOVERY_MODE': 'active', 'HEAL_ON_HELPER_MISSING': '1',
-          'HELPER_IDLE_REQUIRED': '1', 'HELPER_MISSING_SEC': '300',
+          'HELPER_IDLE_REQUIRED': '0', 'HELPER_MISSING_SEC': '300',
           'CODEX_WATCH': '1',
           'CODEX_REOPEN_POLICY': 'crash_only', 'CODEX_BUNDLE_ID': 'com.openai.codex',
           'CODEX_APP_PATH': '/Applications/ChatGPT.app'}
@@ -50,6 +50,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--helper-idle-required', action='store_true',
+                        help='Require a one-use idle lease for helper-loss recovery')
     parser.add_argument('--desktop-bundle', choices=('com.openai.codex', 'com.openai.chat'), default='com.openai.codex')
     parser.add_argument('--desktop-app', default='/Applications/ChatGPT.app')
     args = parser.parse_args()
@@ -64,7 +66,8 @@ def main():
         return 0 if ok else 1
     os.umask(0o077)
     plan.mkdir(mode=0o700, parents=False, exist_ok=False)
-    policy = dict(POLICY, CODEX_BUNDLE_ID=args.desktop_bundle, CODEX_APP_PATH=args.desktop_app)
+    policy = dict(POLICY, CODEX_BUNDLE_ID=args.desktop_bundle, CODEX_APP_PATH=args.desktop_app,
+                  HELPER_IDLE_REQUIRED="1" if args.helper_idle_required else POLICY["HELPER_IDLE_REQUIRED"])
     private_write(plan / 'recovery-policy.json', policy)
     before = installed_hashes(home)
     env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(home), 'PYTHON': sys.executable,

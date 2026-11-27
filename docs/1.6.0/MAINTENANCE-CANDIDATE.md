@@ -34,14 +34,14 @@ The explicit persisted candidate policy is:
 | `RECOVERY_MODE` | `active` | Retain reviewed Grok recovery intent |
 | `HEAL_ON_HELPER_MISSING` | `1` | Retain helper-loss recovery after grace |
 | `HELPER_MISSING_SEC` | `300` | Pin the existing observed grace |
-| `HELPER_IDLE_REQUIRED` | `1` | Require a fresh PID-bound one-use owner idle lease for helper recovery |
+| `HELPER_IDLE_REQUIRED` | `0` | Use the normal restart guard. Pass `--helper-idle-required` during preparation to require a PID-bound, one-use lease. |
 | `CODEX_WATCH` | `1` | Explicit desktop watcher opt-in |
 | `CODEX_REOPEN_POLICY` | `crash_only` | Respect intentional normal exits |
 | `CODEX_BUNDLE_ID` | `com.openai.codex` | Default profile; must match local Info.plist |
 | `CODEX_APP_PATH` | `/Applications/ChatGPT.app` | Default installed bundle layout; opened by exact path |
 
-This changes the prior idle-lease default and enables a new watcher, so it is an
-explicit mapping, not preservation of every previous behavior. The existing
+This enables a new watcher, so it is an explicit mapping, not preservation of
+every previous behavior. The existing
 configured helper expectation and timing settings remain merged. The single
 existing LaunchAgent label and 60-second interval remain visible to the owner.
 No extra daemon, hidden persistence or platform service is created.
@@ -56,6 +56,11 @@ unsupported identities cannot authorize recovery. Alternate layouts are covered
 by synthetic fixtures, not live installation/recovery proof.
 
 ## Exact future installation invocation
+
+A genuine first install does not require a maintenance flag or a pre-existing
+hold when kit files are absent, the launchd domain is readable, the exact job is
+absent and no watchdog lock is present. The ordinary installer still defaults to
+observe-only. The command below replaces an existing kit.
 
 The following command is **for the confirmed maintenance window only**, after the
 private backups and hold/unload ordering in
@@ -99,10 +104,10 @@ Installing this kit does not authorize a fault injection or app restart proof.
 - Grok's recorded `quitRequestedAtMs` wins over heartbeat, boot, helper and local
   request triggers. Beacon polling is skipped while intentional quit is observed.
   A normal manual app launch resumes observation with new app state.
-- An absent Grok process needs a primary crash report for the exact dead PID,
-  bundle and process name after its last valid heartbeat. Missing report, missing
-  heartbeat, intentional quit, shutdown or ambiguous absence stays observe-only.
-  Abrupt SIGKILL without a report is not automatically treated as a crash.
+- In active mode, confirmed absence of the recorded Grok process can recover
+  without a crash report. An unknown process identity or an observed intentional
+  quit remains observe-only. Continuity, holds, stop controls, and restart budgets
+  still apply. The separate Codex crash-only policy is unchanged.
 - Codex/ChatGPT never gets quit or killed by its watcher. Production rejects the
   historical `any_exit` setting. A matching primary crash after a prior observed
   launch is required. A fresh identity/process decision can cancel an already

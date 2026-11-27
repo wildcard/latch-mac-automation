@@ -27,8 +27,9 @@ fi
 
 # INSTALL_SKIP_LAUNCHD=1 is for hermetic tests only: write files, touch no LaunchAgent, run no heal.
 # Also skips the Darwin-only gate so merge/plist logic can be exercised on Linux CI.
+PREPARE_DIR="${INSTALL_PREPARE_DIR:-}"
 SKIP_LAUNCHD=0
-if [[ "${INSTALL_SKIP_LAUNCHD:-0}" == "1" ]]; then
+if [[ "${INSTALL_SKIP_LAUNCHD:-0}" == "1" || -n "$PREPARE_DIR" ]]; then
   SKIP_LAUNCHD=1
 fi
 
@@ -58,7 +59,6 @@ fi
 # Preparation renders a complete candidate outside the installed tree. HOME is
 # still the real target home so ProgramArguments/log paths remain exact.
 EXISTING_PLIST="$PLIST_DST"
-PREPARE_DIR="${INSTALL_PREPARE_DIR:-}"
 if [[ -n "$PREPARE_DIR" ]]; then
   if [[ -e "$PREPARE_DIR" || -L "$PREPARE_DIR" ]]; then
     echo "Preparation destination must not exist." >&2
@@ -71,7 +71,6 @@ if [[ -n "$PREPARE_DIR" ]]; then
   LOG_DIR="$PREPARE_DIR/logs"
   SCRIPT_DST="$BIN_DIR/grok-bot-local-exec-heal.sh"
   PLIST_DST="$LAUNCH_DIR/${LABEL}.plist"
-  SKIP_LAUNCHD=1
 fi
 
 mkdir -p "$BIN_DIR" "$LAUNCH_DIR" "$LOG_DIR"
@@ -182,7 +181,7 @@ try:
             raise ValueError()
         policy = json.load(handle)
     allowed = {"RECOVERY_MODE": {"observe", "active"}, "HEAL_ON_HELPER_MISSING": {"0", "1"},
-               "HELPER_IDLE_REQUIRED": {"1"}, "HELPER_MISSING_SEC": {"300"},
+               "HELPER_IDLE_REQUIRED": {"0", "1"}, "HELPER_MISSING_SEC": {"300"},
                "CODEX_WATCH": {"0", "1"}, "CODEX_REOPEN_POLICY": {"crash_only"},
                "CODEX_BUNDLE_ID": {"com.openai.codex", "com.openai.chat"},
                "CODEX_APP_PATH": None}
@@ -217,12 +216,19 @@ else
   fi
 fi
 
-# A live install needs an explicitly confirmed maintenance window and a hold.
+# Replacing an installed kit needs a confirmed maintenance window and a hold.
 # Never silently re-enable a job disabled by its owner.
 if [[ "$SKIP_LAUNCHD" != "1" ]]; then
   hold="$HOME_DIR/Library/Application Support/Latch/grok-bot-restart.hold"
-  if [[ "${INSTALL_MAINTENANCE_CONFIRMED:-0}" != "1" || ( ! -e "$hold" && ! -L "$hold" ) ]]; then
-    echo "Live installation requires a confirmed maintenance window and an existing hold." >&2
+  replacing="${INSTALL_PREVIOUSLY_UNLOADED:-0}"
+  for path in "$EXISTING_PLIST" "$SCRIPT_DST" "$BIN_DIR/grok-bot-restart-guard.py" "$BIN_DIR/codex-watch.py"; do
+    if [[ -e "$path" || -L "$path" ]]; then
+      replacing=1
+    fi
+  done
+  if [[ "$replacing" == "1" ]] && \
+     [[ "${INSTALL_MAINTENANCE_CONFIRMED:-0}" != "1" || ( ! -e "$hold" && ! -L "$hold" ) ]]; then
+    echo "Replacing an installed kit requires a confirmed maintenance window and an existing hold." >&2
     exit 2
   fi
   if [[ -e "$HOME_DIR/Library/Application Support/Latch/grok-bot-local-exec-heal.lock" ]]; then
@@ -230,9 +236,9 @@ if [[ "$SKIP_LAUNCHD" != "1" ]]; then
     exit 2
   fi
   UID_NUM="$(id -u)"
-  if [[ "${INSTALL_PREVIOUSLY_UNLOADED:-0}" == "1" ]]; then
-    # The approved rollback runbook unloads before its consistent snapshot.
-    # Establish readable domain access; a denied lookup is not proof of absence.
+  if [[ "$replacing" != "1" || "${INSTALL_PREVIOUSLY_UNLOADED:-0}" == "1" ]]; then
+    # A fresh install or an explicit pre-unloaded handoff must verify absence.
+    # A denied domain lookup is not proof of absence.
     if ! launchctl print "gui/${UID_NUM}" >/dev/null 2>&1; then
       echo "Cannot verify launchd domain access; installed files left unchanged." >&2
       exit 5

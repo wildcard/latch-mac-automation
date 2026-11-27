@@ -47,7 +47,6 @@ setup_env() {
   # see the fixture. HEAL_TEST_MODE is what makes the canned hooks live.
   export HEAL_TEST_MODE=1
   export HEAL_TEST_CONTINUOUS=1
-  export HEAL_TEST_PROCESS_DOWN_PROVEN=1
   export RECOVERY_MODE=active
   export HELPER_CHECK=1
   export HEAL_ON_HELPER_MISSING=0
@@ -2389,10 +2388,16 @@ t_install_post_tick_drops_test_hooks() {
   cat > "$shims/launchctl" <<'EOFSTUB'
 #!/bin/sh
 printf 'launchctl %s\n' "$*" >> "$INSTALL_CALL_LOG"
-[ "$1" = print ] && exit 1
+if [ "$1" = print ]; then
+  case "$2" in
+    */com.latch.*) exit 1 ;;
+    *) exit 0 ;;
+  esac
+fi
 exit 0
 EOFSTUB
   printf '#!/bin/sh\nexit 0\n' > "$shims/sleep"
+  printf '#!/bin/sh\n[ "$1" = -s ] && printf "Darwin\\n"\n' > "$shims/uname"
   local name
   for name in open osascript pkill; do
     cat > "$shims/$name" <<'EOFSTUB'
@@ -2401,10 +2406,10 @@ printf 'unexpected-app-command\n' >> "$INSTALL_CALL_LOG"
 exit 1
 EOFSTUB
   done
-  chmod +x "$shims/launchctl" "$shims/sleep" "$shims/open" "$shims/osascript" "$shims/pkill"
-  mkdir -p "$home/Library/Application Support/Latch"
-  touch "$home/Library/Application Support/Latch/grok-bot-restart.hold"
-  HOME="$home" PATH="$shims:$PATH" INSTALL_MAINTENANCE_CONFIRMED=1 INSTALL_SKIP_LAUNCHD=0 INSTALL_RECOVERY_MODE=active INSTALL_HELPER_HEAL=1 bash "$ROOT/install.sh" > "$TMP/install-output" 2>&1 || die "stubbed installer failed"
+  chmod +x "$shims/launchctl" "$shims/sleep" "$shims/uname" "$shims/open" "$shims/osascript" "$shims/pkill"
+  HOME="$home" PATH="$shims:$PATH" INSTALL_MAINTENANCE_CONFIRMED=0 INSTALL_SKIP_LAUNCHD=0 INSTALL_RECOVERY_MODE=observe INSTALL_HELPER_HEAL=0 bash "$ROOT/install.sh" > "$TMP/install-output" 2>&1 || die "stubbed fresh installer failed"
+  [[ ! -e "$home/Library/Application Support/Latch/grok-bot-restart.hold" ]] || die "fresh install created a hold"
+  t_install_env_check "$home/Library/LaunchAgents/com.latch.grok-bot-local-exec-heal.plist" "RECOVERY_MODE=observe;HEAL_ON_HELPER_MISSING=0" || die "fresh install did not default to observe-only"
   [[ -s "$INSTALL_CALL_LOG" ]] || die "launchctl stub not called"
   grep -q 'bootstrap' "$INSTALL_CALL_LOG" || die "no registration attempt"
   grep -q 'kickstart\|launchctl enable\|unexpected-app-command' "$INSTALL_CALL_LOG" && die "extra tick or app operation" || true
@@ -3113,24 +3118,15 @@ t_dangling_disable_blocks() {
   [[ ! -e "$LATCH_DIR/grok-bot-restart-attempts.json" ]] || die "disabled spent budget"
 }
 
-t_grok_absence_requires_crash() {
-  unset HEAL_TEST_PROCESS_DOWN_PROVEN
+t_grok_absence_recovers_without_crash() {
   export HEAL_TRUST_PID=0
   local now; now="$(now_ms)"; export HEAL_NOW_MS="$now"
   materialize "$FIX/dead-pid" "$GROK_SUPPORT_DIR" "$now"
-  export GROK_CRASH_DIR="$TMP/crashes"; mkdir "$GROK_CRASH_DIR"
+  rm "$LATCH_DIR/bin/codex-watch.py"
   run_heal
-  [[ "$(jget readiness)" == "crash_required" && "$(jget action)" == "none" ]] || die "absence treated as crash"
-  [[ ! -e "$LATCH_DIR/grok-bot-restart-attempts.json" ]] || die "absence spent budget"
-  python3 - "$GROK_CRASH_DIR/main.ips" <<'PYCRASH'
-from datetime import datetime, timezone
-import json, sys
-json.dump({'app_name':'Grok Bot','procName':'Grok Bot','pid':2147483646,
-           'bundleID':'com.anysphere.sand','bug_type':'309',
-           'timestamp':datetime.now(timezone.utc).isoformat()},open(sys.argv[1],'w'))
-PYCRASH
-  run_heal
-  grep -q 'heal start reason=process_down' "$HEAL_LOG" || die "matching crash not considered"
+  [[ "$(jget reason)" == "process_down" && "$(jget action)" == "relaunch" ]] || die "confirmed absence did not relaunch"
+  [[ -e "$LATCH_DIR/grok-bot-restart-attempts.json" ]] || die "absence bypassed guard budget"
+  grep -q 'heal start reason=process_down' "$HEAL_LOG" || die "absence did not reach heal path"
 }
 
 t_pause_arrives_after_guard() {
@@ -3155,7 +3151,7 @@ PYSTOP
 
 run_case T-quit-marker-wins t_quit_marker_blocks_requests
 run_case T-dangling-disable t_dangling_disable_blocks
-run_case T-grok-absence-needs-crash t_grok_absence_requires_crash
+run_case T-grok-absence-without-crash t_grok_absence_recovers_without_crash
 run_case T-late-codex-pause t_pause_arrives_after_guard
 
 

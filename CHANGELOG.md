@@ -1,5 +1,10 @@
 # Latch mac-local-exec-self-heal
 
+## 1.6.0 review follow-up
+
+- Recover a confirmed absent Grok process in active mode without requiring a crash report. Keep recorded quits, stop controls, continuity, and restart budgets intact. Codex remains crash-only.
+- Allow a genuine first install without a maintenance flag or prior hold; keep both for replacement. Candidate preparation works without launchd on Linux, and prepared helper idle leases are opt-in.
+
 ## 1.6.0 clock correction — 2026-10-20 (source only)
 
 - Diagnose the failed bounded crash proof: matching crash detected, but separate Apple Python 3.9 `monotonic()` origins made continuity refuse recovery before any attempt was recorded.

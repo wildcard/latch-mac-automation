@@ -34,10 +34,10 @@ Both set `action=relaunch` so the cooldown clock starts.
 Default installation is observe-only with helper healing off. Active recovery
 requires explicit installation policy, observation continuity and all restart
 controls. See [the current maintenance packet](1.6.0/MAINTENANCE-CANDIDATE.md).
-A recorded intentional Grok quit overrides local/operator/beacon triggers. An
-absent Grok process additionally needs a primary crash report matching the dead
-PID, bundle, process name and an event after the last valid heartbeat; missing
-proof is observe-only. Hold/disable controls skip beacon polling. Controls are
+A recorded intentional Grok quit overrides local/operator/beacon triggers.
+A confirmed absent Grok process can recover without a crash report, but an
+unknown process identity remains observe-only. Hold/disable controls skip beacon
+polling. Controls are
 rechecked before app actions and during waits, retaining any spent attempt.
 
 ## Detection priority

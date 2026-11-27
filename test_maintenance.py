@@ -74,7 +74,7 @@ class MaintenanceTests(unittest.TestCase):
             data = plistlib.loads(candidate.read_bytes())
             policy = data['EnvironmentVariables']
             self.assertEqual(policy['RECOVERY_MODE'], 'active')
-            self.assertEqual(policy['HELPER_IDLE_REQUIRED'], '1')
+            self.assertEqual(policy['HELPER_IDLE_REQUIRED'], '0')
             self.assertEqual(policy['CODEX_WATCH'], '1')
             self.assertEqual(policy['CODEX_REOPEN_POLICY'], 'crash_only')
             self.assertEqual(policy['CUSTOM'], 'private-fixture')
@@ -83,6 +83,12 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(candidate.stat().st_mode & 0o777, 0o600)
             check = subprocess.run(command+['--check'], env=env, capture_output=True)
             self.assertEqual(check.returncode, 0)
+            opted_in = home / 'plan-idle'
+            result = subprocess.run([*command[:-1], str(opted_in), '--helper-idle-required'],
+                                    env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            opted_in_plist = plistlib.loads((opted_in / 'candidate' / agent.name).read_bytes())
+            self.assertEqual(opted_in_plist['EnvironmentVariables']['HELPER_IDLE_REQUIRED'], '1')
             agent.write_bytes(old+b'\n')
             self.assertNotEqual(subprocess.run(command+['--check'],env=env,capture_output=True).returncode,0)
 
@@ -127,28 +133,38 @@ class MaintenanceTests(unittest.TestCase):
 
 
     def test_previously_unloaded_handoff_requires_readable_domain_and_absent_job(self):
+        self.check_launchd_absence(fresh=False)
+
+    def test_fresh_install_requires_readable_domain_and_absent_job(self):
+        self.check_launchd_absence(fresh=True)
+
+    def check_launchd_absence(self, *, fresh):
         for domain_ok, job_loaded, expected_ok in ((True, False, True), (False, False, False), (True, True, False)):
             with self.subTest(domain_ok=domain_ok, job_loaded=job_loaded), tempfile.TemporaryDirectory() as directory:
                 home = Path(directory)
                 agent = home / 'Library/LaunchAgents/com.latch.grok-bot-local-exec-heal.plist'
-                agent.parent.mkdir(parents=True)
-                agent.write_bytes(plistlib.dumps({'EnvironmentVariables': {}}))
                 root = home / 'Library/Application Support/Latch'
-                (root / 'bin').mkdir(parents=True)
-                (root / 'grok-bot-restart.hold').touch()
                 target = root / 'bin/grok-bot-local-exec-heal.sh'
-                target.write_text('prior-executable')
+                if not fresh:
+                    agent.parent.mkdir(parents=True)
+                    agent.write_bytes(plistlib.dumps({'EnvironmentVariables': {}}))
+                    target.parent.mkdir(parents=True)
+                    target.write_text('prior-executable')
+                    (root / 'grok-bot-restart.hold').touch()
                 shim = home / 'shims'
                 shim.mkdir()
                 log = home / 'calls'
                 (shim/'launchctl').write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CALL_LOG"\nif [ "$1" = print ]; then\n case "$2" in\n  */com.latch.*) exit "$JOB_RESULT";;\n  *) exit "$DOMAIN_RESULT";;\n esac\nfi\nexit 0\n')
                 (shim/'sleep').write_text('#!/bin/sh\nexit 0\n')
+                (shim/'uname').write_text('#!/bin/sh\n[ "$1" = -s ] && printf "Darwin\\n"\n')
+                (shim/'uname').chmod(0o755)
                 (shim/'launchctl').chmod(0o755)
                 (shim/'sleep').chmod(0o755)
                 env = {'HOME':str(home), 'PATH':str(shim)+':/usr/bin:/bin:/usr/sbin:/sbin',
-                       'PYTHON':sys.executable, 'INSTALL_MAINTENANCE_CONFIRMED':'1',
-                       'INSTALL_PREVIOUSLY_UNLOADED':'1', 'DOMAIN_RESULT':'0' if domain_ok else '1',
+                       'PYTHON':sys.executable, 'DOMAIN_RESULT':'0' if domain_ok else '1',
                        'JOB_RESULT':'0' if job_loaded else '1', 'CALL_LOG':str(log)}
+                if not fresh:
+                    env.update(INSTALL_MAINTENANCE_CONFIRMED='1', INSTALL_PREVIOUSLY_UNLOADED='1')
                 result = subprocess.run(['/bin/bash',str(ROOT/'install.sh')],env=env,capture_output=True)
                 self.assertEqual(result.returncode==0,expected_ok,result.stderr)
                 calls=log.read_text()
@@ -156,4 +172,8 @@ class MaintenanceTests(unittest.TestCase):
                 self.assertNotIn('enable',calls)
                 self.assertEqual('bootstrap' in calls,expected_ok)
                 if not expected_ok:
-                    self.assertEqual(target.read_text(),'prior-executable')
+                    if fresh:
+                        self.assertFalse(target.exists())
+                        self.assertFalse(agent.exists())
+                    else:
+                        self.assertEqual(target.read_text(),'prior-executable')
