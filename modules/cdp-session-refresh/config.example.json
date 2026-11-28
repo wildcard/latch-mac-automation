@@ -1,0 +1,13 @@
+{
+  "STATE_DIR": "~/Library/Application Support/Latch/cdp-session-refresh/state",
+  "TARGET_URL": "https://example.com/",
+  "VERIFY_URLS": ["https://example.com/health"],
+  "COOKIE_DOMAIN": "example.com",
+  "COOKIE_NAMES": ["session"],
+  "SSO_PROVIDER_SELECTORS": ["#sso-example"],
+  "ACCOUNT_IDENTIFIER": "",
+  "REFRESH_INTERVAL_MIN": 40,
+  "NEAR_EXPIRY_MIN": 15,
+  "MAX_STATE_BYTES": 131072,
+  "CHROME_ACTIVE_PORT_FILE": "~/Library/Application Support/Google/Chrome/DevToolsActivePort"
+}

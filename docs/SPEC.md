@@ -1,7 +1,7 @@
-# Latch Mac local-exec self-heal — specification
+# Latch Mac toolchain — specification
 
-**Kit:** `mac-local-exec-self-heal` **1.6.0** (contract first written for 1.3.0, 2026-10-02)
-**Date:** 2026-10-12
+**Toolchain:** 1.7.0. **Heal core:** `mac-local-exec-self-heal` **1.6.0** (contract first written for 1.3.0, 2026-10-02). Heal behavior below is unchanged in 1.7.0.
+**Date:** 2026-10-12 for the heal contract. Toolchain sections belong to the 1.7.0 draft.
 
 ## Contract
 
@@ -182,11 +182,46 @@ The agent runbook in [1.5.0/AGENT-LOOP.md](1.5.0/AGENT-LOOP.md) is not kit behav
 - The unified log can label Grok Bot processes under **another Electron app's name** (names resolve by binary UUID). Filter `log show` by **`processID`**, not process name.
 - In zsh, `log` is a builtin: use **`/usr/bin/log`**.
 
+## CDP session refresh (1.7.0, opt-in)
+
+`modules/cdp-session-refresh/` keeps one `chromium.connectOverCDP` client for the life of the process. It attaches to persistent Chrome on the loopback port from `CHROME_ACTIVE_PORT_FILE` (default `~/Library/Application Support/Google/Chrome/DevToolsActivePort`, first line is the port). If that file is missing, unreadable, or a symlink, the daemon uses `http://127.0.0.1:9222`. It never launches a browser, never uses Safari, never uses a temporary profile, and never closes Chrome. It closes only tabs it opened.
+
+Config comes from `CDP_CONFIG` and the environment. The shipped example uses `example.com`. Knobs: `STATE_DIR`, `STATE_FILE`, `TRIGGER_FILE` (`refresh.now`), `STATUS_FILE` (`daemon-status.json`), `CHROME_ACTIVE_PORT_FILE`, `TARGET_URL`, `VERIFY_URLS`, `COOKIE_DOMAIN`, `COOKIE_NAMES`, optional `SSO_PROVIDER_SELECTORS` and `ACCOUNT_IDENTIFIER`, `REFRESH_INTERVAL_MIN` (40), `NEAR_EXPIRY_MIN` (15), `MAX_STATE_BYTES` (131072). The user config file is opened with `O_NOFOLLOW` and refused when `(mode & 0o077) !== 0`. `STATE_DIR` must be a directory owned by the current uid, mode `0700`, and not a symlink.
+
+`STATE_DIR` also holds `cdp-session-refresh.disable`, `cdp-session-refresh.hold` (including a symlink), and `cdp-session-refresh-backoff.json`. Disable and hold skip refresh. Failures use the heal-style backoff: 300s, doubling to 1800s, then `circuit_open` after three failures in a rolling hour. Successes do not spend that budget.
+
+The daemon polls `refresh.now` every 5 seconds. A due refresh renames the trigger away and deletes the claimed name. A trigger inside 60 seconds of the last success stays on disk. The same 60 second floor applies to near-expiry. The interval uses `REFRESH_INTERVAL_MIN`. A forced refresh (trigger, interval, or near-expiry) deletes the prior target-domain cookies through CDP `Network.deleteCookies` before navigation and keeps only cookies whose value is not in that prior set. `clickFirstVisible` clicks the first visible match and skips hidden duplicates. `ACCOUNT_IDENTIFIER`, when set, must appear in the page text; it is not written to logs or status.
+
+The storage export is `{cookies, origins: []}` and must be at most `MAX_STATE_BYTES`. The writer creates `name.tmp.<pid>.<rand>` with `O_CREAT|O_EXCL|O_NOFOLLOW` and mode `0600` before writing, fsyncs, then renames. A symlink destination is refused. `daemon-status.json` uses the same write. Status holds `updatedAt`, `pid`, `result`, `reason`, `lastRefreshAt`, state `sizeBytes` / `isRegularFile` / `mode`, cookie name, domain, and expiry, and HTTP status codes. Raw cookie values are not logged and are not written to status. Verify URLs must return HTTP 200 or the state file is not published.
+
+One instance holds `daemon.lock`, created with `O_CREAT|O_EXCL|O_NOFOLLOW`. A live pid (`process.kill(pid, 0)`) refuses the second start. A dead pid is replaced. A symlink lock is refused. The lock is removed on exit.
+
+Optional dialog recovery runs only after a CDP connect failure. It fails closed when `AXIsProcessTrusted()` is false, rate-limits click retries to one per 300 seconds, and clicks Allow only when the process is Google Chrome, the window title is empty or `Google Chrome`, and sheet or dialog text contains `remote debugging`. The click goes through System Events.
+
+LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` is installed only by `modules/cdp-session-refresh/install-launchagent.sh`. Its stdout and stderr are files under `~/Library/Logs/`. `install.sh` does not load it.
+
+Stdout and stderr both have an empty `error` listener so a closed pipe does not crash the process.
+
+## Permissions doctor (1.7.0, read-only)
+
+`modules/permissions-doctor/permissions-doctor.py` reports permission names and probe results. It does not change settings. Full Disk Access is not required.
+
+`sw_vers -productVersion` selects the set. Major version 27 and later: Device Control, Data Access, and Screen & System Audio Recording (these replace legacy Accessibility). Earlier majors: Accessibility and Screen Recording.
+
+Probes:
+
+- `AXIsProcessTrusted` through `osascript` / JavaScript for Automation.
+- System Events reachability. System Events is the path for native dialogs. Direct Chrome AppleEvents may report 0 windows.
+- `screencapture -x` into a temporary file that is always deleted. Failure, including on a headless Mac, is a note that recommends Playwright CDP screenshots. It is not a hard failure.
+
+Human-readable text is the default. `--json` prints the same report. Playwright CDP is the browser and DOM path. `screencapture -x` is the visual-inspection path, with Playwright CDP screenshots as the fallback.
+
 ## Tests
 
-- `tests/run-tests.sh` — fixture / dry-run. Default. Must not quit a live Grok Bot. `passed=110 failed=0` on Linux bash and on compiled bash 3.2.57.
-- `python3 -m unittest` — restart guard, Codex decision, and `beacon-heal-request` (36 tests). Fake token files only. `BEACON_WRITER_TOKEN_FILE` is required and has no default path.
-- `cd worker-beacon && npm test` — Worker unit tests (15).
+- `tests/run-tests.sh` — fixture / dry-run. Default. Must not quit a live Grok Bot. Linux run of this draft: `passed=122 failed=0`. Bash 3.2 `bash -n` runs when `BASH32` or `/bin/bash` 3.x is available; otherwise that syntax check prints a notice and the case still passes.
+- `python3 -m unittest discover -s . -p 'test_*.py'` — 67 tests on this draft, including the permissions doctor. Fake token files only. `BEACON_WRITER_TOKEN_FILE` is required and has no default path. Doctor tests stub `sw_vers`, `osascript`, and `screencapture`.
+- `cd worker-beacon && npm test` — Worker unit tests (15 passed, 0 failed).
+- `node --test modules/cdp-session-refresh/test/*.test.js` — 30 CDP daemon tests with mocks. No Chrome and no network.
 - `tests/live-process-down.sh` — retired intentional-quit proof; always refuses before app commands. A live crash/reconnection proof requires separate maintenance authorization.
 
 ## Out of scope

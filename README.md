@@ -1,10 +1,39 @@
-# Grok Bot Mac local-exec self-heal (Latch)
+# Latch Mac toolchain
 
-LaunchAgent that runs **on the Mac** and gently relaunches [Grok Bot](https://grok.com) when local readiness signals say the desktop session is down or stuck.
+Mac-side toolkit for a Mac automation assistant. It covers Mac automation and computer-use connectivity continuity. The heal core is the existing local-exec self-heal LaunchAgent. Release 1.7.0 adds two opt-in modules and a [rename plan](docs/1.7.0/RENAME-PLAN.md). This change does not rename the GitHub repository.
+
+**Toolchain:** `TOOLCHAIN_VERSION` (current **1.7.0**). **Heal core:** `VERSION` / `KIT_VERSION` stay **1.6.0**.
+
+`KIT_VERSION` is copied into `last.json` on every heal tick. Leaving it at 1.6.0 keeps that installed behavior unchanged. The new modules report 1.7.0.
+
+The heal LaunchAgent runs **on the Mac** and gently relaunches [Grok Bot](https://grok.com) when local readiness signals say the desktop session is down or stuck.
 
 It does not need a cloud shell. Once the desktop link is gone, a remote agent cannot install or run this for you — it has to already be loaded.
 
-**Version:** see `VERSION` (current **1.6.0**).
+## Opt-in modules (1.7.0)
+
+Neither module is installed by `install.sh`. The heal LaunchAgent label stays `com.latch.grok-bot-local-exec-heal`.
+
+### CDP session refresh
+
+`modules/cdp-session-refresh/` is a long-lived Node daemon. It attaches to an already-running Chrome with one `chromium.connectOverCDP` client, refreshes a configured site session, and writes a Playwright storage-state file. It does not launch Chrome, does not use Safari, and does not use a temporary browser profile. Site and account values come from the operator's config. The repository example uses `example.com` only.
+
+```bash
+NODE_BIN="$(command -v node)" modules/cdp-session-refresh/install-launchagent.sh
+```
+
+That installer writes LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` with file logs. It is macOS-only unless `INSTALL_SKIP_LAUNCHD=1`. Copy `config.example.json` to `config.json` in the installed module directory and set that file to mode `0600`. The daemon refuses a symlink or a config file with group or world permission bits. Default `install.sh` does not load this job.
+
+### Permissions doctor
+
+`modules/permissions-doctor/permissions-doctor.py` prints a read-only report. On macOS 27 and later it names Device Control, Data Access, and Screen & System Audio Recording. On earlier macOS it names Accessibility and Screen Recording. Full Disk Access is not required. The doctor does not change settings.
+
+```bash
+python3 modules/permissions-doctor/permissions-doctor.py
+python3 modules/permissions-doctor/permissions-doctor.py --json
+```
+
+Playwright CDP is the browser and DOM path. System Events drives native dialogs; direct Chrome AppleEvents may report 0 windows. `screencapture -x` is for visual inspection, with Playwright CDP screenshots as the fallback when capture fails, including on a headless Mac.
 
 ## Status
 
@@ -229,9 +258,12 @@ CI-safe fixtures (no live app, no `open`, no `osascript`):
 
 ```bash
 ./tests/run-tests.sh
+python3 -m unittest discover -s . -p 'test_*.py'
+cd worker-beacon && npm test
+node --test modules/cdp-session-refresh/test/*.test.js
 ```
 
-Covers healthy, disable, cooldown, readiness pass / incomplete / failed, operator request (including cooldown bypass), frozen heartbeat above and under `STUCK_SEC`, stale-vs-frozen priority, moving-heartbeat no-heal (S-NEW-D regression), long-ok escalate hint, missing app, and the kit/`VERSION` pin. It also covers the beacon poll hook (heal, no-op, bad reply, Worker down, unconfigured, cooldown bypass, `.disable` queued, a second request inside the window, a request once the window has elapsed, local-request precedence), token-file hygiene (0640/0644 refuse, 0600/0400 poll, perms-unknown fails closed, quote refused), the helper observer (learn-once baseline, floor across relaunch and pid change, grace recovery, log-only vs relaunch, cooldown, stay-suppressed while short, argv leak fixtures, snapshot mode `0600`/`0700`, socket counts on healthy ticks) with canned `ps`/`lsof` fixtures behind `HEAL_TEST_MODE=1`, the restart guard (allow, backoff, circuit open, hold, disable, idle opt-in, missing guard), Codex (down, healthy, pause, crash report, absent app, `any_exit`, no kill), and `install.sh` env preservation (temp `HOME`, launchd skipped). Python: `python3 -m unittest` (guard, Codex decision, and `beacon-heal-request`). Worker: `cd worker-beacon && npm test`. The full capability-to-test map is [`docs/CAPABILITY-CHECKS.md`](docs/CAPABILITY-CHECKS.md).
+Covers healthy, disable, cooldown, readiness pass / incomplete / failed, operator request (including cooldown bypass), frozen heartbeat above and under `STUCK_SEC`, stale-vs-frozen priority, moving-heartbeat no-heal (S-NEW-D regression), long-ok escalate hint, missing app, and the kit/`VERSION` pin. It also covers the beacon poll hook (heal, no-op, bad reply, Worker down, unconfigured, cooldown bypass, `.disable` queued, a second request inside the window, a request once the window has elapsed, local-request precedence), token-file hygiene (0640/0644 refuse, 0600/0400 poll, perms-unknown fails closed, quote refused), the helper observer (learn-once baseline, floor across relaunch and pid change, grace recovery, log-only vs relaunch, cooldown, stay-suppressed while short, argv leak fixtures, snapshot mode `0600`/`0700`, socket counts on healthy ticks) with canned `ps`/`lsof` fixtures behind `HEAL_TEST_MODE=1`, the restart guard (allow, backoff, circuit open, hold, disable, idle opt-in, missing guard), Codex (down, healthy, pause, crash report, absent app, `any_exit`, no kill), and `install.sh` env preservation (temp `HOME`, launchd skipped). Python discovery covers the guard, Codex decision, `beacon-heal-request`, and the permissions doctor. Worker: `cd worker-beacon && npm test`. The CDP suite is mocked and does not open Chrome or the network. The full capability-to-test map is [`docs/CAPABILITY-CHECKS.md`](docs/CAPABILITY-CHECKS.md).
 
 `T-bash32-command-subst-heredoc-no-apostrophe` rejects an apostrophe inside a `$(...)` heredoc. When `BASH32` is set to an executable, that test runs `bash -n` on `grok-bot-local-exec-heal.sh`, `install.sh`, and `tests/run-tests.sh` under that binary. If `BASH32` is unset and `/bin/bash` is version 3.x, it uses `/bin/bash`. Otherwise it uses `/tmp/bash-3.2-cache/bin/bash` when that binary exists. If none of those is available it prints a notice and skips the syntax check. GNU bash 3.2.57 builds from the upstream tarball (`./configure --prefix=/tmp/bash-3.2-cache --without-bash-malloc`, then `make` with `-std=gnu89 -fcommon`; the shipped `y.tab.c` is older than `parse.y`, so regenerate it with `bison -y -d parse.y` if `yacc` is not installed). Put that `bash` on `PATH` to run the whole suite under 3.2: `PATH="/tmp/bash-3.2-cache/bin:$PATH" bash tests/run-tests.sh`.
 

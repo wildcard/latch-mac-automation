@@ -1,4 +1,13 @@
-# Latch mac-local-exec-self-heal
+# Latch Mac toolchain
+
+## 1.7.0 — toolchain modules (draft)
+
+The kit is now framed as a Mac toolchain for Mac automation and computer-use connectivity continuity. Heal-core files, heal behavior, and LaunchAgent label `com.latch.grok-bot-local-exec-heal` are unchanged. `VERSION` and `KIT_VERSION` stay `1.6.0` because the heal script writes `kitVersion` into `last.json` on every tick. `TOOLCHAIN_VERSION` is `1.7.0`.
+
+- **CDP session refresh (opt-in).** `modules/cdp-session-refresh/` attaches one `connectOverCDP` client to persistent Chrome, deletes prior target-domain cookies before navigation, and exports `{cookies, origins: []}`. State and status files are created mode `0600` before they are written. `STATE_DIR` must be mode `0700`, owned by the current user, and not a symlink. Config files are refused when they are symlinks or group/world accessible. Cookie values are not logged. A `refresh.now` file is polled every 5 seconds. The LaunchAgent label is `com.latch.mac-toolchain.cdp-session-refresh`, installed only by `modules/cdp-session-refresh/install-launchagent.sh`.
+- **Permissions doctor (read-only).** `modules/permissions-doctor/permissions-doctor.py` reports Device Control, Data Access, and Screen & System Audio Recording on macOS 27 and later, and Accessibility plus Screen Recording before that. Full Disk Access is not required. A failed `screencapture -x` is a note, including on a headless Mac. The temporary capture file is deleted. The doctor does not change settings.
+- **Rename plan.** [docs/1.7.0/RENAME-PLAN.md](docs/1.7.0/RENAME-PLAN.md) proposes `latch-mac-toolchain`. The repository is not renamed in this draft.
+- Tests: `node --test modules/cdp-session-refresh/test/*.test.js` uses mocks (no Chrome, no network). The doctor is covered by `python3 -m unittest discover -s . -p 'test_*.py'` with stubbed `sw_vers`, `osascript`, and `screencapture`. Existing heal, guard, Codex, and worker-beacon suites stay in place.
 
 ## 1.6.0 review follow-up
 

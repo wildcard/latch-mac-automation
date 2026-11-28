@@ -1,0 +1,11 @@
+export const POLL_MS = 5000;
+export const TRIGGER_MIN_INTERVAL_MS = 60 * 1000;
+export const DIALOG_RETRY_MS = 300 * 1000;
+export const DEFAULT_REFRESH_INTERVAL_MIN = 40;
+export const DEFAULT_NEAR_EXPIRY_MIN = 15;
+export const DEFAULT_MAX_STATE_BYTES = 131072;
+export const FALLBACK_CDP_URL = "http://127.0.0.1:9222";
+export const BACKOFF_BASE_MS = 300 * 1000;
+export const BACKOFF_CAP_MS = 1800 * 1000;
+export const BACKOFF_WINDOW_MS = 3600 * 1000;
+export const BACKOFF_MAX_ATTEMPTS = 3;
