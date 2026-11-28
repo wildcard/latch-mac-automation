@@ -2,6 +2,16 @@
 
 Single source of truth: each capability, the hermetic test that covers it, the live proof, and the honest status. Test IDs are `run_case` names in `tests/run-tests.sh` (kit) or test names in `worker-beacon/test/` (Worker).
 
+## Toolchain modules (1.7.0)
+
+Heal-core behavior and label `com.latch.grok-bot-local-exec-heal` are unchanged. These rows are opt-in and have no live Chrome or permission prove.
+
+| Capability | Hermetic test(s) | Live proof | Status |
+|---|---|---|---|
+| CDP session refresh: one loopback CDP client, prior-cookie deletion, 0600 atomic export, state-dir and config refusal, single-instance lock, trigger poll, dialog matcher | `node --test modules/cdp-session-refresh/test/*.test.js` | none | PASS (mocked; no Chrome, no network) |
+| Permissions doctor: macOS 27+ names, earlier Accessibility and Screen Recording, headed 27+ capture failure, headless capture note, read-only | `python3 -m unittest test_permissions_doctor` | none | PASS (stubbed `sw_vers` / `osascript` / `screencapture`) |
+| Rename plan | [1.7.0/RENAME-PLAN.md](1.7.0/RENAME-PLAN.md) | none | Docs only. The repository is not renamed |
+
 Status: **PASS** = hermetic test passes; **LIVE** = also proven on a real Mac; **OPEN** = not proven; **N/A** = documented non-goal.
 
 ## Kit (LaunchAgent)

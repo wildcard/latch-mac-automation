@@ -1,0 +1,17 @@
+{
+  "name": "latch-cdp-session-refresh",
+  "private": true,
+  "version": "1.7.0",
+  "type": "module",
+  "description": "Opt-in persistent Chrome CDP session refresh for the Latch Mac toolchain.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/daemon.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

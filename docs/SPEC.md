@@ -1,7 +1,7 @@
-# Latch Mac local-exec self-heal — specification
+# Latch Mac toolchain — specification
 
-**Kit:** `mac-local-exec-self-heal` **1.6.0** (contract first written for 1.3.0, 2026-10-02)
-**Date:** 2026-10-12
+**Toolchain:** 1.7.0. **Heal core:** `mac-local-exec-self-heal` **1.6.0** (contract first written for 1.3.0, 2026-10-02). Heal behavior below is unchanged in 1.7.0.
+**Date:** 2026-10-12 for the heal contract. Toolchain sections belong to the 1.7.0 draft.
 
 ## Contract
 
@@ -182,11 +182,46 @@ The agent runbook in [1.5.0/AGENT-LOOP.md](1.5.0/AGENT-LOOP.md) is not kit behav
 - The unified log can label Grok Bot processes under **another Electron app's name** (names resolve by binary UUID). Filter `log show` by **`processID`**, not process name.
 - In zsh, `log` is a builtin: use **`/usr/bin/log`**.
 
+## CDP session refresh (1.7.0, opt-in)
+
+`modules/cdp-session-refresh/` keeps one `chromium.connectOverCDP` client for the life of the process. It attaches to persistent Chrome on the loopback port from `CHROME_ACTIVE_PORT_FILE` (default `~/Library/Application Support/Google/Chrome/DevToolsActivePort`, first line is the port). If Chrome was started with a custom `--user-data-dir`, set `CHROME_ACTIVE_PORT_FILE` to `DevToolsActivePort` inside that profile. If that file is missing, unreadable, or a symlink, the daemon uses `http://127.0.0.1:9222`. It never launches a browser, never uses Safari, never uses a temporary profile, and never closes Chrome. It closes only tabs it opened.
+
+Config comes from `CDP_CONFIG` and the environment. The shipped example uses `example.com`. Knobs: `STATE_DIR`, `STATE_FILE`, `TRIGGER_FILE` (`refresh.now`), `STATUS_FILE` (`daemon-status.json`), `CHROME_ACTIVE_PORT_FILE`, `TARGET_URL`, `VERIFY_URLS`, `COOKIE_DOMAIN`, `COOKIE_NAMES`, optional `SSO_PROVIDER_SELECTORS` and `ACCOUNT_IDENTIFIER`, `REFRESH_INTERVAL_MIN` (40), `NEAR_EXPIRY_MIN` (15), `MAX_STATE_BYTES` (131072). The user config file is opened with `O_NOFOLLOW` and refused when `(mode & 0o077) !== 0`. `STATE_DIR` must be a directory owned by the current uid, mode `0700`, and not a symlink.
+
+`STATE_DIR` also holds `cdp-session-refresh.disable`, `cdp-session-refresh.hold` (including a symlink), and `cdp-session-refresh-backoff.json`. Disable and hold skip refresh. Failures use the heal-style backoff: 300s, doubling to 1800s, then `circuit_open` after three failures in a rolling hour. Successes do not spend that budget.
+
+The daemon polls `refresh.now` every 5 seconds. A due refresh renames the trigger away and deletes the claimed name. A trigger inside 60 seconds of the last success stays on disk. The same 60 second floor applies to near-expiry. The interval uses `REFRESH_INTERVAL_MIN`. A forced refresh (trigger, interval, or near-expiry) deletes the prior target-domain cookies through CDP `Network.deleteCookies` before navigation and keeps only cookies whose value is not in that prior set. After navigation it polls until every `COOKIE_NAMES` entry has a fresh value, or the wait expires. Every `COOKIE_NAMES` entry must rotate to a new value on that refresh. A name that comes back with its previous value is not fresh, and the refresh fails with `ENOCOOKIE`. An empty or stale set is a failure with backoff and does not replace the state file. `clickFirstVisible` clicks the first visible match and skips hidden duplicates. `ACCOUNT_IDENTIFIER`, when set, must appear in the page text; it is not written to logs or status.
+
+The storage export is `{cookies, origins: []}` and must be at most `MAX_STATE_BYTES`. The writer creates `name.tmp.<pid>.<rand>` with `O_CREAT|O_EXCL|O_NOFOLLOW` and mode `0600` before writing, fsyncs the file, renames, then fsyncs the directory. A symlink destination is refused. `daemon-status.json` uses the same write. Status holds `updatedAt`, `pid`, `result`, `reason`, `lastRefreshAt`, state `sizeBytes` / `isRegularFile` / `mode`, cookie name, domain, and expiry, and HTTP status codes. A consumed trigger adds `trigger.consumedAtMs` and `trigger.outcome` (`success`, `failed`, or `backoff`). Query strings are removed from verify URLs in status and logs. Raw cookie values are not logged and are not written to status. Verify requests go through the Playwright browser context so the session cookie jar is sent. They must return HTTP 200 or the state file is not published. `STATE_FILE`, `TRIGGER_FILE`, and `STATUS_FILE` must resolve inside `STATE_DIR`. The config file must be owned by the current uid.
+
+One instance holds `daemon.lock`, created with `O_CREAT|O_EXCL|O_NOFOLLOW`. A live pid (`process.kill(pid, 0)`) refuses the second start. A dead pid, or an empty or corrupt lock older than a short grace period, is reclaimed by renaming that file to a unique name, checking again that the pid inside it is still dead, and creating the new lock only with `O_CREAT|O_EXCL|O_NOFOLLOW`. The new lock is never published with an overwriting rename. If the moved file still holds a live pid, it is linked back only when the lock path is absent. A fresh empty lock is left alone. A symlink lock is refused. The lock is removed on exit. Startup also refuses to connect when another process already has an established TCP connection to the CDP port. Chrome's own listener is ignored. The other pid is printed once and the process exits 0, so launchd does not restart it. That check is best-effort: a client can connect in the gap after it (TOCTOU).
+
+`chromium.connectOverCDP` has an explicit timeout. The Allow click is off unless `AUTO_ALLOW_DEBUG_DIALOG=1`. When it is on, the probe runs while that connect is still in flight. It fails closed when `AXIsProcessTrusted()` is false, rate-limits click retries to one per 300 seconds, and clicks Allow only when the process is Google Chrome, the window title is empty or `Google Chrome`, and sheet or dialog text contains `remote debugging`. A matching prompt with any other title returns `title_mismatch` and logs a truncated title with URLs removed. It does not click. After a click, a failed connect waits briefly and tries once more. The click goes through System Events. `--check` and `--dry-run` require `CDP_CONFIG` to name an existing file. If it is unset or missing they fail with `no_config` and do not use the example.com defaults. They also validate the state directory, port file, loopback endpoint, lock, that `playwright-core` resolves, and that no foreign established CDP client is connected. A foreign client fails with `peer:<pid>`. They exit without connecting.
+
+LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` is installed only by `modules/cdp-session-refresh/install-launchagent.sh`. The job is loaded only when `INSTALL_LOAD=1` and both a mode-`0600` `config.json` and `node_modules/playwright-core` exist. Otherwise nothing is loaded. An existing plist is moved to a timestamped `.bak.<stamp>` after `launchctl bootout` and before it is replaced. An older backup is not overwritten. `ThrottleInterval` is 60. A config or dependency failure exits 0 so `KeepAlive` `SuccessfulExit` false does not restart it. Stdout and stderr are files under `~/Library/Logs/`. `install.sh` does not load it. The module copy is staged and swapped, so a failed copy leaves the previous `src` in place. That previous directory is removed after the swap succeeds.
+
+Stdout and stderr share one empty `error` listener so a closed pipe does not crash the process. Hold and disable rewrite `daemon-status.json` only when the result changes, and they keep the previous `lastRefreshAt` and cookie expiry metadata. A group-readable status or backoff file is replaced with a mode-`0600` file instead of wedging the loop. Stale `.tmp.*` files in the state directory are removed at startup.
+
+## Permissions doctor (1.7.0, read-only)
+
+`modules/permissions-doctor/permissions-doctor.py` reports permission names and probe results. It does not change settings. Full Disk Access is not required.
+
+`sw_vers -productVersion` selects the set. Major version 27 and later: Device Control, Data Access, and Screen & System Audio Recording (these replace legacy Accessibility). Earlier majors: Accessibility and Screen Recording.
+
+Probes:
+
+- `AXIsProcessTrusted` through `osascript` / JavaScript for Automation.
+- System Events reachability. System Events is the path for native dialogs. Direct Chrome AppleEvents may report 0 windows.
+- `screencapture -x` into a temporary file that is always deleted. On a headless Mac (`/dev/console` owned by root, `loginwindow`, or unavailable) a failed capture is a note that recommends Playwright CDP screenshots. On a headed Mac running macOS 27 or later, that failure is a FAIL because Screen & System Audio Recording is not granted.
+
+Human-readable text is the default. `--json` prints the same report. Full Disk Access is stated once. Playwright CDP is the browser and DOM path. `screencapture -x` is the visual-inspection path, with Playwright CDP screenshots as the fallback. The System Events probe can raise a one-time Automation consent prompt.
+
 ## Tests
 
-- `tests/run-tests.sh` — fixture / dry-run. Default. Must not quit a live Grok Bot. `passed=110 failed=0` on Linux bash and on compiled bash 3.2.57.
-- `python3 -m unittest` — restart guard, Codex decision, and `beacon-heal-request` (36 tests). Fake token files only. `BEACON_WRITER_TOKEN_FILE` is required and has no default path.
-- `cd worker-beacon && npm test` — Worker unit tests (15).
+- `tests/run-tests.sh` — fixture / dry-run. Default. Must not quit a live Grok Bot. Linux run of this draft: `passed=122 failed=0`. Bash 3.2 `bash -n` runs when `BASH32` or `/bin/bash` 3.x is available; otherwise that syntax check prints a notice and the case still passes.
+- `python3 -m unittest discover -s . -p 'test_*.py'` — 69 tests on this draft, including the permissions doctor. Run the Python tests with `python3 -m unittest`, not pytest. Fake token files only. `BEACON_WRITER_TOKEN_FILE` is required and has no default path. Doctor tests stub `sw_vers`, `osascript`, and `screencapture`.
+- `cd worker-beacon && npm test` — Worker unit tests (15 passed, 0 failed).
+- `node --test modules/cdp-session-refresh/test/*.test.js` — CDP daemon tests with mocks. No Chrome and no network.
 - `tests/live-process-down.sh` — retired intentional-quit proof; always refuses before app commands. A live crash/reconnection proof requires separate maintenance authorization.
 
 ## Out of scope
