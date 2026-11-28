@@ -8,7 +8,7 @@
 **Date:** 2026-10-02 ~11:01 PM PT  
 **Supersedes:** the 1.3.0 decision that S-NEW-D stays outside the relaunch loop.  
 **Does not supersede:** 1.3.0 readiness gate, disable file, cooldown, or “no sleep / no WAN repair” honesty.  
-**Kit today:** **1.3.0** (public: https://github.com/wildcard/latch-mac-local-exec-self-heal). Installed on `DEMO-MAC` at ~22:55 PT. `cloudConnectObservable` is always `false`.  
+**Kit today:** **1.3.0** (public: https://github.com/wildcard/latch-mac-automation). Installed on `DEMO-MAC` at ~22:55 PT. `cloudConnectObservable` is always `false`.  
 **Proposed version:** **1.4.0**. No code, plist, install, or publish in this addendum.
 
 ## Product bar (operator, 2026-10-02 ~11:01 PM PT)
