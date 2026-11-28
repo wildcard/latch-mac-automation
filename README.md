@@ -16,13 +16,13 @@ Neither module is installed by `install.sh`. The heal LaunchAgent label stays `c
 
 ### CDP session refresh
 
-`modules/cdp-session-refresh/` is a long-lived Node daemon. It attaches to an already-running Chrome with one `chromium.connectOverCDP` client, refreshes a configured site session, and writes a Playwright storage-state file. It does not launch Chrome, does not use Safari, and does not use a temporary browser profile. Site and account values come from the operator's config. The repository example uses `example.com` only. Every `COOKIE_NAMES` entry must change value on refresh. A name that keeps its previous value fails the refresh with `ENOCOOKIE`, and the state file is left as it was.
+`modules/cdp-session-refresh/` is a long-lived Node daemon. It attaches to an already-running Chrome with one `chromium.connectOverCDP` client, refreshes a configured site session, and writes a Playwright storage-state file. It does not launch Chrome, does not use Safari, and does not use a temporary browser profile. Site and account values come from the operator's config. The repository example uses `example.com` only. Every `COOKIE_NAMES` entry must change value on refresh. A name that keeps its previous value fails the refresh with `ENOCOOKIE`, and the state file is left as it was. If Chrome was started with a custom `--user-data-dir`, set `CHROME_ACTIVE_PORT_FILE` to that profile's `DevToolsActivePort`. The check for another established CDP client runs before connect and is best-effort: a client can still attach in the gap after it.
 
 ```bash
 NODE_BIN="$(command -v node)" modules/cdp-session-refresh/install-launchagent.sh
 ```
 
-That installer copies the module and writes LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` with file logs. It does not load the job unless `INSTALL_LOAD=1`, and only after `config.json` is mode `0600` and `playwright-core` is installed. The plist sets `ThrottleInterval` to 60. A config or dependency failure in the daemon exits 0 so launchd does not restart it. The daemon refuses a symlink, a config file with group or world permission bits, and a config owned by another user. Default `install.sh` does not load this job.
+That installer copies the module and writes LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` with file logs. It does not load the job unless `INSTALL_LOAD=1`, and only after `config.json` is mode `0600` and `playwright-core` is installed. The plist sets `ThrottleInterval` to 60. A config, dependency, or foreign-client failure in the daemon exits 0 so launchd does not restart it. The daemon refuses a symlink, a config file with group or world permission bits, and a config owned by another user. `--check` requires `CDP_CONFIG` and does not accept the example defaults. Default `install.sh` does not load this job.
 
 ### Permissions doctor
 
@@ -262,6 +262,8 @@ python3 -m unittest discover -s . -p 'test_*.py'
 cd worker-beacon && npm test
 node --test modules/cdp-session-refresh/test/*.test.js
 ```
+
+Python tests run with `python3 -m unittest`, not pytest.
 
 Covers healthy, disable, cooldown, readiness pass / incomplete / failed, operator request (including cooldown bypass), frozen heartbeat above and under `STUCK_SEC`, stale-vs-frozen priority, moving-heartbeat no-heal (S-NEW-D regression), long-ok escalate hint, missing app, and the kit/`VERSION` pin. It also covers the beacon poll hook (heal, no-op, bad reply, Worker down, unconfigured, cooldown bypass, `.disable` queued, a second request inside the window, a request once the window has elapsed, local-request precedence), token-file hygiene (0640/0644 refuse, 0600/0400 poll, perms-unknown fails closed, quote refused), the helper observer (learn-once baseline, floor across relaunch and pid change, grace recovery, log-only vs relaunch, cooldown, stay-suppressed while short, argv leak fixtures, snapshot mode `0600`/`0700`, socket counts on healthy ticks) with canned `ps`/`lsof` fixtures behind `HEAL_TEST_MODE=1`, the restart guard (allow, backoff, circuit open, hold, disable, idle opt-in, missing guard), Codex (down, healthy, pause, crash report, absent app, `any_exit`, no kill), and `install.sh` env preservation (temp `HOME`, launchd skipped). Python discovery covers the guard, Codex decision, `beacon-heal-request`, and the permissions doctor. Worker: `cd worker-beacon && npm test`. The CDP suite is mocked and does not open Chrome or the network. The full capability-to-test map is [`docs/CAPABILITY-CHECKS.md`](docs/CAPABILITY-CHECKS.md).
 

@@ -3,10 +3,25 @@ import { loadChromium } from "./browser.js";
 import { loadConfig } from "./config.js";
 import { assertLoopbackCdpUrl, resolveCdpUrl } from "./endpoint.js";
 import { inspectPidLock } from "./lock.js";
+import { listForeignCdpClients } from "./peers.js";
 import { assertStateDir } from "./state-dir.js";
 
+function configMissing(configPath) {
+  if (typeof configPath !== "string" || configPath.trim() === "") return true;
+  try {
+    fs.lstatSync(configPath);
+    return false;
+  } catch (err) {
+    return err.code === "ENOENT";
+  }
+}
+
 // Validate local files and the loopback endpoint. Do not connect to Chrome.
+// A pass requires a real CDP_CONFIG file. Missing config does not use defaults.
 export function runDryRun(env = process.env, options = {}) {
+  if (configMissing(env && env.CDP_CONFIG)) {
+    return { ok: false, errors: ["no_config"], endpoint: null };
+  }
   const errors = [];
   let config;
   try {
@@ -38,6 +53,18 @@ export function runDryRun(env = process.env, options = {}) {
   }
   const lock = inspectPidLock(config.paths.lockFile);
   if (!lock.ok) errors.push(lock.reason);
+  if (endpoint) {
+    try {
+      const port = Number(new URL(endpoint).port);
+      const list = options.listForeignCdpClients || listForeignCdpClients;
+      const query = { port, selfPid: options.selfPid ?? process.pid };
+      if (env.LSOF_BIN) query.lsofBin = env.LSOF_BIN;
+      const clients = list(query);
+      for (const client of clients) errors.push(`peer:${client.pid}`);
+    } catch (err) {
+      errors.push(err.code || "EPEER");
+    }
+  }
   const resolvePlaywright = options.loadChromium || loadChromium;
   try {
     resolvePlaywright();

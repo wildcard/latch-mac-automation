@@ -14,7 +14,7 @@ import { cleanupStaleTemps } from "./temps.js";
 
 installEpipeGuards(process.stdout, process.stderr);
 
-const QUIET_CODES = new Set(["EINVAL", "ENOENT", "EPERM", "ELOOP", "EDEPEND", "EFBIG"]);
+const QUIET_CODES = new Set(["EINVAL", "ENOENT", "EPERM", "ELOOP", "EDEPEND", "EFBIG", "EPEER"]);
 
 function refuseForeignClients(endpoint) {
   const port = Number(new URL(endpoint).port);
@@ -22,14 +22,14 @@ function refuseForeignClients(endpoint) {
   if (clients.length === 0) return;
   const pids = clients.map((client) => client.pid).join(",");
   process.stderr.write(`cdp-session-refresh: another client is connected; stop pid ${pids}\n`);
-  throw Object.assign(new Error("cdp client already connected"), { code: "EPEER" });
+  throw Object.assign(new Error("cdp client already connected"), { code: "EPEER", logged: true });
 }
 
 function finish(err) {
   const code = err && err.code ? err.code : "error";
-  process.stderr.write(`cdp-session-refresh: ${code}\n`);
-  // SuccessfulExit false restarts any non-zero exit. Config and dependency
-  // failures exit 0 so launchd does not respawn them in a loop.
+  if (!err || err.logged !== true) process.stderr.write(`cdp-session-refresh: ${code}\n`);
+  // SuccessfulExit false restarts any non-zero exit. Config, dependency, and
+  // peer failures exit 0 so launchd does not respawn them in a loop.
   process.exit(QUIET_CODES.has(code) ? 0 : 1);
 }
 
