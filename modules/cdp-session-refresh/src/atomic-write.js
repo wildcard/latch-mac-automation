@@ -47,5 +47,12 @@ export function atomicWriteFileSync(destPath, data, options = {}) {
     try { fs.unlinkSync(tmp); } catch { /* already gone */ }
     throw err;
   }
+  let dirFd;
+  try {
+    dirFd = fs.openSync(dir, "r");
+    fs.fsyncSync(dirFd);
+  } finally {
+    if (dirFd != null) fs.closeSync(dirFd);
+  }
   return destPath;
 }

@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { atomicWriteFileSync } from "../src/atomic-write.js";
-import { readConfigFile, loadConfig } from "../src/config.js";
+import { isInsideDir, readConfigFile, loadConfig } from "../src/config.js";
+import { cleanupStaleTemps } from "../src/temps.js";
 import { assertLoopbackCdpUrl, resolveCdpUrl } from "../src/endpoint.js";
 import { FALLBACK_CDP_URL } from "../src/constants.js";
 
@@ -88,6 +89,37 @@ test("loadConfig defaults and env override stay on example.com", () => {
   const merged = loadConfig({ CDP_CONFIG: file, TARGET_URL: "https://example.com/from-env" }, { home });
   assert.equal(merged.targetUrl, "https://example.com/from-env");
   assert.throws(() => loadConfig({ CDP_CONFIG: file, TARGET_URL: "http://example.com/" }, { home }), (err) => err.code === "EINVAL");
+});
+
+test("state files must stay inside STATE_DIR and config must be owned by this uid", () => {
+  const home = tempDir();
+  const outside = path.join(tempDir(), "storage-state.json");
+  assert.equal(isInsideDir(home, path.join(home, "storage-state.json")), true);
+  assert.equal(isInsideDir(home, outside), false);
+  assert.throws(() => loadConfig({ STATE_DIR: home, STATE_FILE: outside }, { home }), (err) => err.code === "EINVAL");
+  const file = path.join(home, "config.json");
+  writeMode(file, '{"TARGET_URL":"https://example.com/"}', 0o600);
+  const uid = fs.statSync(file).uid;
+  assert.equal(readConfigFile(file, { uid }).TARGET_URL, "https://example.com/");
+  assert.throws(() => readConfigFile(file, { uid: uid + 1 }), (err) => err.code === "EPERM");
+});
+
+test("startup removes stale temp files and leaves symlinks alone", () => {
+  const dir = tempDir();
+  const stale = path.join(dir, "storage-state.json.tmp.9.abcdef01");
+  const claim = path.join(dir, "daemon.lock.claim.9.abcdef01");
+  const keep = path.join(dir, "storage-state.json");
+  const link = path.join(dir, "note.tmp.9.abcdef01");
+  fs.writeFileSync(stale, "old");
+  fs.writeFileSync(claim, "old");
+  fs.writeFileSync(keep, "keep");
+  fs.symlinkSync(keep, link);
+  const removed = cleanupStaleTemps(dir);
+  assert.equal(fs.existsSync(stale), false);
+  assert.equal(fs.existsSync(claim), false);
+  assert.equal(fs.existsSync(keep), true);
+  assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+  assert.deepEqual(removed.sort(), ["daemon.lock.claim.9.abcdef01", "storage-state.json.tmp.9.abcdef01"].sort());
 });
 
 test("active port file uses the first line and a symlink falls back without being followed", () => {

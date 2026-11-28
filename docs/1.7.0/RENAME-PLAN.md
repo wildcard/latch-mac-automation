@@ -56,16 +56,19 @@ The CDP label may be loaded at the same time as the heal label. It is not a seco
 Future migration, not part of 1.7.0:
 
 1. Confirm the old label is the only loaded heal job.
-2. `launchctl bootout` that label. Leave its plist on disk.
-3. Confirm `launchctl print` for the old label fails because the job is not loaded.
-4. Install the new plist for `com.latch.mac-toolchain.heal` and `launchctl bootstrap` it.
-5. Confirm exactly one heal job is loaded.
+2. `launchctl bootout` `gui/$UID/com.latch.grok-bot-local-exec-heal`. Move `~/Library/LaunchAgents/com.latch.grok-bot-local-exec-heal.plist` to `~/Library/Application Support/Latch/launchagent-backup/` and set the backup mode to `0600`. Run `launchctl disable gui/$UID/com.latch.grok-bot-local-exec-heal`. Leaving the plist in `~/Library/LaunchAgents` would load both heal labels at the next login.
+3. Copy the old plist's `EnvironmentVariables` onto the new plist. Carry the policy keys (`RECOVERY_MODE`, `HEAL_ON_HELPER_MISSING`, `CODEX_REOPEN_POLICY`, and the other template keys) and the beacon settings (`BEACON_URL`, `BEACON_MACHINE_ID`, `BEACON_POLL_TOKEN_FILE`, and the other `BEACON_*` keys). Copy the keys. Never print the values.
+4. Leave `~/Library/Application Support/Latch/grok-bot-restart.hold` where it is. Do not delete it. Leave quit markers where the heal script already reads them: `quitRequestedAtMs` on the app session files under the Grok support directory. Do not rewrite those files or the status file.
+5. Confirm `launchctl print` for the old label fails because the job is not loaded.
+6. Install the new plist for `com.latch.mac-toolchain.heal` and `launchctl bootstrap` it.
+7. Confirm exactly one heal job is loaded.
 
 Rollback:
 
-1. `launchctl bootout` `com.latch.mac-toolchain.heal`.
-2. `launchctl bootstrap` the preserved old plist.
-3. Confirm the new label is not loaded and the old label is.
+1. `launchctl bootout` `com.latch.mac-toolchain.heal` and move its plist out of `~/Library/LaunchAgents`.
+2. Move the backup plist back to `~/Library/LaunchAgents/com.latch.grok-bot-local-exec-heal.plist`.
+3. `launchctl enable gui/$UID/com.latch.grok-bot-local-exec-heal`, then `launchctl bootstrap` the restored plist.
+4. Confirm the new label is not loaded and the old label is. The hold file and the quit markers were not moved.
 
 Stop if either bootout or bootstrap fails. Do not bootstrap the second label to "finish" a failed step.
 

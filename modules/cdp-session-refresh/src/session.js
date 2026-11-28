@@ -1,3 +1,5 @@
+import { COOKIE_POLL_MS, COOKIE_WAIT_MS } from "./constants.js";
+
 export function domainMatches(cookieDomain, configured) {
   const want = String(configured || "").replace(/^\./, "").toLowerCase();
   const got = String(cookieDomain || "").replace(/^\./, "").toLowerCase();
@@ -15,6 +17,30 @@ export function cookieSelected(cookie, filter) {
 export function selectFreshCookies(cookies, priorValues, filter) {
   const prior = priorValues instanceof Set ? priorValues : new Set(priorValues || []);
   return (cookies || []).filter((cookie) => cookieSelected(cookie, filter) && !prior.has(cookie.value));
+}
+
+export function freshEnough(cookies, names) {
+  if (!cookies || cookies.length === 0) return false;
+  if (!names || names.length === 0) return true;
+  const have = new Set(cookies.map((cookie) => cookie.name));
+  return names.every((name) => have.has(name));
+}
+
+export async function pollFreshCookies(cdp, priorValues, filter, options = {}) {
+  const timeoutMs = options.cookieTimeoutMs ?? COOKIE_WAIT_MS;
+  const intervalMs = options.cookiePollMs ?? COOKIE_POLL_MS;
+  const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const now = options.nowMs || (() => Date.now());
+  const started = now();
+  for (;;) {
+    const after = await cdp.send("Network.getAllCookies");
+    const cookies = selectFreshCookies(after.cookies || [], priorValues, filter);
+    if (freshEnough(cookies, filter.names)) return cookies;
+    if (now() - started >= timeoutMs) {
+      throw Object.assign(new Error("fresh cookies missing"), { code: "ENOCOOKIE" });
+    }
+    await sleep(intervalMs);
+  }
 }
 
 export async function clickFirstVisible(page, selectors) {
@@ -46,8 +72,8 @@ export async function withOwnedPage(browser, fn) {
   }
 }
 
-export async function refreshSession({ browser, openCdp, filter, targetUrl, selectors, accountIdentifier }) {
-  return withOwnedPage(browser, async (page) => {
+export async function refreshSession({ browser, openCdp, filter, targetUrl, selectors, accountIdentifier, cookieTimeoutMs, cookiePollMs, sleep, nowMs }) {
+  return withOwnedPage(browser, async (page, context) => {
     const cdp = await openCdp(page);
     const listed = await cdp.send("Network.getAllCookies");
     const priorCookies = (listed.cookies || []).filter((cookie) => cookieSelected(cookie, filter));
@@ -67,9 +93,13 @@ export async function refreshSession({ browser, openCdp, filter, targetUrl, sele
         throw Object.assign(new Error("account identifier not present"), { code: "EACCOUNT" });
       }
     }
-    const after = await cdp.send("Network.getAllCookies");
-    const cookies = selectFreshCookies(after.cookies || [], priorValues, filter);
+    const cookies = await pollFreshCookies(cdp, priorValues, filter, {
+      cookieTimeoutMs,
+      cookiePollMs,
+      sleep,
+      nowMs,
+    });
     const observedValues = priorCookies.map((cookie) => cookie.value).concat(cookies.map((cookie) => cookie.value));
-    return { cookies, observedValues };
+    return { cookies, observedValues, context };
   });
 }

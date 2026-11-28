@@ -1,4 +1,7 @@
+import { displayUrl } from "./verify.js";
+
 const SAME_SITE = new Set(["Strict", "Lax", "None"]);
+const TRIGGER_OUTCOMES = new Set(["success", "failed", "backoff"]);
 
 export function toStorageCookie(cookie) {
   let expires = -1;
@@ -24,8 +27,8 @@ export function buildStateDocument(cookies) {
   };
 }
 
-export function buildStatusDocument({ updatedAt, pid, result, reason, lastRefreshAt, stateStat, cookies, http }) {
-  return {
+export function buildStatusDocument({ updatedAt, pid, result, reason, lastRefreshAt, stateStat, state, cookies, http, trigger }) {
+  const doc = {
     updatedAt,
     pid,
     result,
@@ -37,14 +40,21 @@ export function buildStatusDocument({ updatedAt, pid, result, reason, lastRefres
           isRegularFile: Boolean(stateStat.isFile),
           mode: stateStat.mode,
         }
-      : null,
+      : (state || null),
     cookies: (cookies || []).map((cookie) => ({
       name: cookie.name,
       domain: cookie.domain,
       expires: typeof cookie.expires === "number" && Number.isFinite(cookie.expires) ? cookie.expires : null,
     })),
-    http: (http || []).map((item) => ({ url: item.url, status: item.status })),
+    http: (http || []).map((item) => ({ url: displayUrl(item.url), status: item.status })),
   };
+  if (trigger && TRIGGER_OUTCOMES.has(trigger.outcome)) {
+    doc.trigger = {
+      consumedAtMs: Number.isFinite(trigger.consumedAtMs) ? trigger.consumedAtMs : null,
+      outcome: trigger.outcome,
+    };
+  }
+  return doc;
 }
 
 export function nearestExpiryMs(cookies, nowMs) {

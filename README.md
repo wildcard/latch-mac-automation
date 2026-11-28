@@ -22,11 +22,11 @@ Neither module is installed by `install.sh`. The heal LaunchAgent label stays `c
 NODE_BIN="$(command -v node)" modules/cdp-session-refresh/install-launchagent.sh
 ```
 
-That installer writes LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` with file logs. It is macOS-only unless `INSTALL_SKIP_LAUNCHD=1`. Copy `config.example.json` to `config.json` in the installed module directory and set that file to mode `0600`. The daemon refuses a symlink or a config file with group or world permission bits. Default `install.sh` does not load this job.
+That installer copies the module and writes LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` with file logs. It does not load the job unless `INSTALL_LOAD=1`, and only after `config.json` is mode `0600` and `playwright-core` is installed. The plist sets `ThrottleInterval` to 60. A config or dependency failure in the daemon exits 0 so launchd does not restart it. The daemon refuses a symlink, a config file with group or world permission bits, and a config owned by another user. Default `install.sh` does not load this job.
 
 ### Permissions doctor
 
-`modules/permissions-doctor/permissions-doctor.py` prints a read-only report. On macOS 27 and later it names Device Control, Data Access, and Screen & System Audio Recording. On earlier macOS it names Accessibility and Screen Recording. Full Disk Access is not required. The doctor does not change settings.
+`modules/permissions-doctor/permissions-doctor.py` prints a read-only report. On macOS 27 and later it names Device Control, Data Access, and Screen & System Audio Recording. On earlier macOS it names Accessibility and Screen Recording. Full Disk Access is not required. On a headed Mac running macOS 27 or later, a failed `screencapture -x` is a failure because Screen & System Audio Recording is missing. On a headless Mac it stays a note. The System Events probe can raise a one-time Automation consent prompt. The doctor does not change settings.
 
 ```bash
 python3 modules/permissions-doctor/permissions-doctor.py

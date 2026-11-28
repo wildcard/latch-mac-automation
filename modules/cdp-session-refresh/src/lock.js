@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import { STALE_LOCK_GRACE_MS } from "./constants.js";
 
 const CREATE_FLAGS = fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW | fs.constants.O_WRONLY;
 
@@ -33,13 +35,75 @@ function readLockPid(lockPath) {
   }
 }
 
-export function acquirePidLock(lockPath) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+function createExclusive(filePath, pid) {
+  const fd = fs.openSync(filePath, CREATE_FLAGS, 0o600);
+  fs.writeFileSync(fd, `${pid}\n`);
+  fs.fsyncSync(fd);
+  return { fd, stat: fs.fstatSync(fd) };
+}
+
+// Replace a stale lock by publishing a private inode, then keeping it only if
+// that same inode is still the path after the rename.
+function reclaimStale(lockPath, pid) {
+  const rand = crypto.randomBytes(6).toString("hex");
+  const claimPath = `${lockPath}.claim.${pid}.${rand}`;
+  let created;
+  try {
+    created = createExclusive(claimPath, pid);
+  } catch (err) {
+    if (err.code === "EEXIST") return null;
+    throw err;
+  }
+  try {
+    fs.renameSync(claimPath, lockPath);
+  } catch (err) {
+    try { fs.closeSync(created.fd); } catch { /* already closed */ }
+    try { fs.unlinkSync(claimPath); } catch { /* already gone */ }
+    if (err.code === "ENOENT" || err.code === "EEXIST") return null;
+    throw err;
+  }
+  let current;
+  try {
+    current = fs.lstatSync(lockPath);
+  } catch {
+    try { fs.closeSync(created.fd); } catch { /* already closed */ }
+    return null;
+  }
+  if (current.ino !== created.stat.ino || readLockPid(lockPath) !== pid) {
+    try { fs.closeSync(created.fd); } catch { /* already closed */ }
+    return null;
+  }
+  return { fd: created.fd, path: lockPath, pid };
+}
+
+export function inspectPidLock(lockPath) {
+  let stat;
+  try {
+    stat = fs.lstatSync(lockPath);
+  } catch (err) {
+    if (err.code === "ENOENT") return { ok: true, reason: "absent" };
+    return { ok: false, reason: "unreadable" };
+  }
+  if (stat.isSymbolicLink()) return { ok: false, reason: "symlink" };
+  if (!stat.isFile()) return { ok: false, reason: "not_file" };
+  const owner = readLockPid(lockPath);
+  if (owner != null && pidAlive(owner)) return { ok: false, reason: "lock_held", pid: owner };
+  return { ok: true, reason: owner == null ? "empty" : "stale" };
+}
+
+export function acquirePidLock(lockPath, options = {}) {
+  const graceMs = options.graceMs ?? STALE_LOCK_GRACE_MS;
+  const nowMs = options.nowMs ?? Date.now();
+  const pid = options.pid ?? process.pid;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
-      const fd = fs.openSync(lockPath, CREATE_FLAGS, 0o600);
-      fs.writeFileSync(fd, `${process.pid}\n`);
-      fs.fsyncSync(fd);
-      return { fd, path: lockPath, pid: process.pid };
+      const created = createExclusive(lockPath, pid);
+      const current = fs.lstatSync(lockPath);
+      if (current.ino !== created.stat.ino) {
+        try { fs.closeSync(created.fd); } catch { /* already closed */ }
+        continue;
+      }
+      return { fd: created.fd, path: lockPath, pid };
     } catch (err) {
       if (err.code !== "EEXIST" && err.code !== "ELOOP") throw err;
       let stat;
@@ -56,17 +120,15 @@ export function acquirePidLock(lockPath) {
         throw Object.assign(new Error("lock file is not regular"), { code: "EINVAL" });
       }
       const owner = readLockPid(lockPath);
-      if (owner == null) {
-        throw Object.assign(new Error("lock file is unreadable"), { code: "EINVAL" });
-      }
-      if (pidAlive(owner)) {
+      if (owner != null && pidAlive(owner)) {
         throw Object.assign(new Error("already running"), { code: "ELOCKED", pid: owner });
       }
-      try {
-        fs.unlinkSync(lockPath);
-      } catch (unlinkErr) {
-        if (unlinkErr.code !== "ENOENT") throw unlinkErr;
+      const ageMs = nowMs - Number(stat.mtimeMs);
+      if (owner == null && Number.isFinite(ageMs) && ageMs < graceMs) {
+        throw Object.assign(new Error("lock file is busy"), { code: "ELOCKED" });
       }
+      const claimed = reclaimStale(lockPath, pid);
+      if (claimed) return claimed;
     }
   }
   throw Object.assign(new Error("lock file is busy"), { code: "ELOCKED" });

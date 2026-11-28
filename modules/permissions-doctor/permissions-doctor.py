@@ -8,6 +8,7 @@ saw. It does not change settings, write a TCC database, or grant access.
 import argparse
 import json
 import os
+import pwd
 import subprocess
 import sys
 import tempfile
@@ -18,9 +19,12 @@ NOTES = (
     "Full Disk Access is NOT required.",
     "Playwright CDP is the browser and DOM path.",
     "System Events drives native dialogs. Direct Chrome AppleEvents may report 0 windows.",
+    "The System Events probe can raise a one-time Automation consent prompt.",
     "screencapture -x is for visual inspection, with Playwright CDP screenshots as the fallback.",
 )
 SCREEN_NOTE = "screencapture failed; use Playwright CDP screenshots for visual inspection"
+SCREEN_FAIL = "Screen & System Audio Recording is not granted"
+HEADLESS_CONSOLE_OWNERS = frozenset({"", "root", "loginwindow"})
 AX_SCRIPT = (
     'ObjC.import("ApplicationServices");\n'
     "function run() {\n"
@@ -76,7 +80,22 @@ def probe_system_events(run):
     return {"name": "system_events", "ok": ok, "hardFail": False, "note": note}
 
 
-def probe_screencapture(run):
+def console_owner():
+    try:
+        uid = os.stat("/dev/console").st_uid
+    except OSError:
+        return ""
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return ""
+
+
+def is_headed(owner):
+    return owner not in HEADLESS_CONSOLE_OWNERS
+
+
+def probe_screencapture(run, headed=False, major=0):
     fd, path = tempfile.mkstemp(prefix="toolchain-screen-", suffix=".png")
     os.close(fd)
     ok = False
@@ -92,16 +111,20 @@ def probe_screencapture(run):
             pass
     if ok:
         return {"name": "screencapture", "ok": True, "hardFail": False, "note": ""}
+    if headed and major >= 27:
+        return {"name": "screencapture", "ok": False, "hardFail": True, "note": SCREEN_FAIL}
     return {"name": "screencapture", "ok": False, "hardFail": False, "note": SCREEN_NOTE}
 
 
-def collect_report(run=default_run):
+def collect_report(run=default_run, console_owner_fn=None):
     completed = run(["sw_vers", "-productVersion"])
     if completed.returncode != 0 or not completed.stdout.strip():
         raise ProbeError("product version unavailable")
     product_version = completed.stdout.strip().splitlines()[0].strip()
     major = major_version(product_version)
-    probes = [probe_ax(run), probe_system_events(run), probe_screencapture(run)]
+    owner_fn = console_owner_fn or console_owner
+    headed = is_headed(owner_fn())
+    probes = [probe_ax(run), probe_system_events(run), probe_screencapture(run, headed, major)]
     return {
         "productVersion": product_version,
         "major": major,
@@ -116,7 +139,6 @@ def render_text(report):
     lines = [
         "Latch permissions doctor (read-only)",
         "Product version: {0} (major {1})".format(report["productVersion"], report["major"]),
-        "Full Disk Access is NOT required.",
         "Permission set: " + "; ".join(report["checks"]),
     ]
     for probe in report["probes"]:
@@ -126,6 +148,8 @@ def render_text(report):
             lines.append("System Events: {0}".format("reachable" if probe["ok"] else "unreachable"))
         elif probe["ok"]:
             lines.append("screencapture: ok")
+        elif probe["hardFail"]:
+            lines.append("screencapture: FAIL: {0}".format(probe["note"]))
         else:
             lines.append("screencapture: note: {0}".format(probe["note"]))
         if probe["note"] and probe["name"] != "screencapture":
@@ -150,6 +174,8 @@ def main(argv=None):
         sys.stdout.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
     else:
         sys.stdout.write(render_text(report))
+    if any(probe.get("hardFail") for probe in report["probes"]):
+        return 1
     return 0
 
 

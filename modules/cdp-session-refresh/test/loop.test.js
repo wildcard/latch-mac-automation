@@ -285,6 +285,92 @@ test("hold, disable, and an unsafe state dir do not refresh", async () => {
   assert.equal(fs.existsSync(path.join(real, "daemon-status.json")), false);
 });
 
+test("an empty cookie set is a failure and does not replace the state file", async () => {
+  const dir = tempDir();
+  const scripted = scriptedBrowser([]);
+  const ctx = harness(dir, { cookieTimeoutMs: 0 });
+  ctx.cookieTimeoutMs = 0;
+  ctx.runtime.browser = async () => scripted.browser;
+  ctx.openCdp = async () => scripted.cdp;
+  atomicWriteFileSync(ctx.paths.stateFile, '{"cookies":[{"name":"session","value":"kept"}],"origins":[]}\n');
+  const result = await runTick(ctx);
+  assert.equal(result.reason, "ENOCOOKIE");
+  assert.equal(fs.existsSync(ctx.paths.stateFile), true);
+  assert.match(fs.readFileSync(ctx.paths.stateFile, "utf8"), /kept/);
+  const status = JSON.parse(fs.readFileSync(ctx.paths.statusFile, "utf8"));
+  assert.equal(status.result, "refresh_failed");
+  assert.equal(fs.statSync(ctx.paths.backoffFile).mode & 0o777, 0o600);
+});
+
+test("a consumed trigger records success and a blocked trigger records backoff", async () => {
+  const dir = tempDir();
+  const scripted = scriptedBrowser([
+    { name: "session", value: FRESH, domain: "example.com", path: "/", expires: Math.floor(NOW / 1000) + 86_400 },
+  ]);
+  const ctx = harness(dir);
+  fs.writeFileSync(ctx.paths.triggerFile, "");
+  ctx.runtime.browser = async () => scripted.browser;
+  ctx.openCdp = async () => scripted.cdp;
+  const acted = await runTick(ctx);
+  assert.equal(acted.reason, "trigger");
+  const status = JSON.parse(fs.readFileSync(ctx.paths.statusFile, "utf8"));
+  assert.deepEqual(status.trigger, { consumedAtMs: NOW, outcome: "success" });
+
+  const held = tempDir();
+  const blocked = harness(held);
+  seedStatus(blocked, NOW - 1000, Math.floor(NOW / 1000) + 86_400);
+  atomicWriteFileSync(blocked.paths.backoffFile, `${JSON.stringify({ attempts: [NOW - 1000] })}\n`);
+  fs.chmodSync(blocked.paths.backoffFile, 0o640);
+  fs.writeFileSync(blocked.paths.triggerFile, "");
+  const writes = [];
+  blocked.onStatusWrite = () => writes.push("write");
+  const first = await runTick(blocked);
+  const second = await runTick(blocked);
+  assert.equal(first.reason, "retry_backoff");
+  assert.equal(second.reason, "retry_backoff");
+  assert.equal(fs.existsSync(blocked.paths.triggerFile), true);
+  assert.equal(blocked.connectCount(), 0);
+  assert.equal(fs.statSync(blocked.paths.backoffFile).mode & 0o777, 0o600);
+  const blockedStatus = JSON.parse(fs.readFileSync(blocked.paths.statusFile, "utf8"));
+  assert.equal(blockedStatus.trigger.outcome, "backoff");
+  assert.equal(blockedStatus.trigger.consumedAtMs, null);
+  assert.equal(blockedStatus.lastRefreshAt, new Date(NOW - 1000).toISOString());
+  assert.equal(writes.length, 1);
+});
+
+test("hold and disable keep prior metadata and do not rewrite status every poll", async () => {
+  const dir = tempDir();
+  const ctx = harness(dir);
+  seedStatus(ctx, NOW - 1000, Math.floor(NOW / 1000) + 86_400);
+  fs.writeFileSync(ctx.paths.holdFile, "");
+  const writes = [];
+  ctx.onStatusWrite = () => writes.push("write");
+  assert.equal((await runTick(ctx)).reason, "maintenance_hold");
+  assert.equal((await runTick(ctx)).reason, "maintenance_hold");
+  assert.equal(writes.length, 1);
+  const status = JSON.parse(fs.readFileSync(ctx.paths.statusFile, "utf8"));
+  assert.equal(status.result, "maintenance_hold");
+  assert.equal(status.lastRefreshAt, new Date(NOW - 1000).toISOString());
+  assert.equal(status.cookies[0].name, "session");
+  assert.equal(status.cookies[0].expires, Math.floor(NOW / 1000) + 86_400);
+});
+
+test("status output strips query strings", async () => {
+  const dir = tempDir();
+  const scripted = scriptedBrowser([
+    { name: "session", value: FRESH, domain: "example.com", path: "/" },
+  ]);
+  const ctx = harness(dir);
+  ctx.verify = async () => [{ url: "https://example.com/health?token=SENTINEL_QUERY_SECRET", status: 200 }];
+  ctx.runtime.browser = async () => scripted.browser;
+  ctx.openCdp = async () => scripted.cdp;
+  await runTick(ctx);
+  const text = fs.readFileSync(ctx.paths.statusFile, "utf8") + ctx.lines.join("");
+  assert.equal(text.includes("SENTINEL_QUERY_SECRET"), false);
+  assert.equal(text.includes("token="), false);
+  assert.match(text, /https:\/\/example.com\/health/);
+});
+
 test("a missing account identifier is not written to status or logs", async () => {
   const dir = tempDir();
   const scripted = scriptedBrowser([], "signed-out");

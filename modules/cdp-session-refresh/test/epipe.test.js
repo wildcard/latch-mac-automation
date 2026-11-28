@@ -14,10 +14,18 @@ test("EPIPE on stdout and stderr is swallowed", () => {
   assert.doesNotThrow(() => stderr.emit("error", epipe));
 });
 
-test("daemon entry installs empty error handlers on both standard streams", () => {
-  const src = fs.readFileSync(new URL("../src/daemon.js", import.meta.url), "utf8");
-  assert.match(src, /process\.stdout\.on\("error", \(\) => \{\}\)/);
-  assert.match(src, /process\.stderr\.on\("error", \(\) => \{\}\)/);
+test("EPIPE guard is installed once", () => {
+  const stdout = new EventEmitter();
+  const stderr = new EventEmitter();
+  installEpipeGuards(stdout, stderr);
+  installEpipeGuards(stdout, stderr);
+  assert.equal(stdout.listenerCount("error"), 1);
+  assert.equal(stderr.listenerCount("error"), 1);
+  const daemon = fs.readFileSync(new URL("../src/daemon.js", import.meta.url), "utf8");
+  assert.equal((daemon.match(/installEpipeGuards\(/g) || []).length, 1);
+  assert.doesNotMatch(daemon, /\.on\("error"/);
+  const guard = fs.readFileSync(new URL("../src/epipe.js", import.meta.url), "utf8");
+  assert.match(guard, /on\("error", \(\) => \{\}\)/);
 });
 
 test("browser adapter only connects over loopback CDP", () => {

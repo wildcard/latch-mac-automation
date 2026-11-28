@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clickFirstVisible, selectFreshCookies } from "../src/session.js";
+import { verifyWithBrowser } from "../src/verify.js";
+import { clickFirstVisible, pollFreshCookies, selectFreshCookies } from "../src/session.js";
 import { createRuntime } from "../src/loop.js";
 import { refreshSession } from "../src/session.js";
 
@@ -107,6 +108,56 @@ test("refresh deletes prior cookies before navigation and closes only the owned 
   assert.equal(existing.closed, undefined);
   assert.equal(owned.length, 1);
   assert.equal(owned[0].closed, true);
+});
+
+test("verification uses the browser context request and hides query strings", async () => {
+  const seen = [];
+  const context = {
+    request: {
+      async get(url, options) {
+        seen.push({ url, options });
+        return { status: () => 200 };
+      },
+    },
+  };
+  const results = await verifyWithBrowser(context, ["https://example.com/health?token=SENTINEL_QUERY_SECRET"]);
+  assert.equal(seen[0].url, "https://example.com/health?token=SENTINEL_QUERY_SECRET");
+  assert.equal(seen[0].options.maxRedirects, 0);
+  assert.deepEqual(results, [{ url: "https://example.com/health", status: 200 }]);
+  assert.equal(JSON.stringify(results).includes("SENTINEL_QUERY_SECRET"), false);
+});
+
+test("cookie polling waits for fresh names and fails closed without them", async () => {
+  const reads = [];
+  const samples = [
+    [],
+    [{ name: "session", value: PRIOR, domain: "example.com" }],
+    [{ name: "session", value: FRESH, domain: "example.com" }],
+  ];
+  const cdp = {
+    async send() {
+      reads.push("read");
+      return { cookies: samples[Math.min(reads.length, samples.length) - 1] };
+    },
+  };
+  let clock = 0;
+  const cookies = await pollFreshCookies(cdp, new Set([PRIOR]), { domain: "example.com", names: ["session"] }, {
+    cookieTimeoutMs: 50,
+    cookiePollMs: 10,
+    nowMs: () => clock,
+    sleep: async (ms) => { clock += ms; },
+  });
+  assert.deepEqual(cookies.map((cookie) => cookie.value), [FRESH]);
+  assert.equal(reads.length, 3);
+  clock = 0;
+  const empty = {
+    async send() { return { cookies: [] }; },
+  };
+  await assert.rejects(pollFreshCookies(empty, new Set(), { domain: "example.com", names: ["session"] }, {
+    cookieTimeoutMs: 0,
+    nowMs: () => 0,
+    sleep: async () => {},
+  }), (err) => err.code === "ENOCOOKIE");
 });
 
 test("one CDP client is reused until it disconnects", async () => {

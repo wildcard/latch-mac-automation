@@ -23,13 +23,21 @@ const FILE_KEYS = new Set([
   "REFRESH_INTERVAL_MIN",
   "NEAR_EXPIRY_MIN",
   "MAX_STATE_BYTES",
+  "AUTO_ALLOW_DEBUG_DIALOG",
 ]);
 
 function invalid() {
   return Object.assign(new Error("invalid config"), { code: "EINVAL" });
 }
 
-export function readPrivateJson(filePath, maxBytes = 65536) {
+export function isInsideDir(dir, filePath) {
+  const root = path.resolve(dir);
+  const target = path.resolve(filePath);
+  const relative = path.relative(root, target);
+  return relative !== "" && !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
+}
+
+export function readPrivateJson(filePath, maxBytes = 65536, options = {}) {
   let fd;
   try {
     fd = fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -43,6 +51,9 @@ export function readPrivateJson(filePath, maxBytes = 65536) {
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) throw Object.assign(new Error("not a regular file"), { code: "EINVAL" });
+    if (options.uid != null && st.uid !== options.uid) {
+      throw Object.assign(new Error("config owner refused"), { code: "EPERM" });
+    }
     if ((st.mode & 0o077) !== 0) {
       throw Object.assign(new Error("group or world accessible"), { code: "EPERM" });
     }
@@ -59,8 +70,38 @@ export function readPrivateJson(filePath, maxBytes = 65536) {
   }
 }
 
-export function readConfigFile(filePath) {
-  const loaded = readPrivateJson(filePath, 65536);
+export function readRepairableJson(filePath, maxBytes = 131072) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch (err) {
+    if (err.code === "ENOENT") return { missing: true, value: null, parsed: false, loose: false };
+    if (err.code === "ELOOP") throw Object.assign(new Error("symlink refused"), { code: "ELOOP" });
+    throw err;
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) throw Object.assign(new Error("not a regular file"), { code: "EINVAL" });
+    const uid = typeof process.getuid === "function" ? process.getuid() : st.uid;
+    const loose = (st.mode & 0o077) !== 0 || st.uid !== uid;
+    if (st.size > maxBytes) return { missing: false, value: null, parsed: false, loose: true };
+    const text = fs.readFileSync(fd, "utf8");
+    if (text.trim() === "") return { missing: false, value: null, parsed: false, loose };
+    try {
+      return { missing: false, value: JSON.parse(text), parsed: true, loose };
+    } catch {
+      return { missing: false, value: null, parsed: false, loose: true };
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export function readConfigFile(filePath, options = {}) {
+  const uid = Object.prototype.hasOwnProperty.call(options, "uid")
+    ? options.uid
+    : (typeof process.getuid === "function" ? process.getuid() : null);
+  const loaded = readPrivateJson(filePath, 65536, { uid });
   if (loaded.missing) throw Object.assign(new Error("invalid config"), { code: "ENOENT" });
   const data = loaded.value;
   if (!data || typeof data !== "object" || Array.isArray(data)) throw invalid();
@@ -124,6 +165,13 @@ function cookieNames(value) {
   return names;
 }
 
+function flagValue(value) {
+  if (value == null || value === "") return false;
+  if (value === true || value === 1 || value === "1") return true;
+  if (value === false || value === 0 || value === "0") return false;
+  throw invalid();
+}
+
 function integerValue(value, fallback, min, max) {
   if (value == null || value === "") return fallback;
   const number = typeof value === "number" ? value : (/^\d+$/.test(String(value)) ? Number(value) : NaN);
@@ -155,6 +203,9 @@ export function loadConfig(env = process.env, options = {}) {
   for (const filePath of Object.values(paths)) {
     if (!path.isAbsolute(filePath)) throw invalid();
   }
+  for (const key of ["stateFile", "triggerFile", "statusFile"]) {
+    if (!isInsideDir(stateDir, paths[key])) throw invalid();
+  }
   const accountRaw = pick(file, env, "ACCOUNT_IDENTIFIER");
   let accountIdentifier = "";
   if (accountRaw != null && String(accountRaw).trim() !== "") {
@@ -177,5 +228,6 @@ export function loadConfig(env = process.env, options = {}) {
       home,
     ),
     pollMs: POLL_MS,
+    autoAllowDebugDialog: flagValue(pick(file, env, "AUTO_ALLOW_DEBUG_DIALOG")),
   };
 }

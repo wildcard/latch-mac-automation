@@ -114,11 +114,29 @@ class PermissionsDoctorTest(unittest.TestCase):
 
     def test_human_output_states_disk_access_and_legacy_names(self):
         text, _paths = self._cli(sw="14.6.1", capture="fail", json_mode=False)
-        self.assertIn("Full Disk Access is NOT required.", text)
+        self.assertEqual(text.count("Full Disk Access is NOT required."), 1)
         self.assertIn("Accessibility", text)
         self.assertIn("Screen Recording", text)
         self.assertIn(DOCTOR.SCREEN_NOTE, text)
+        self.assertIn("Automation consent", text)
         self.assertNotIn("Device Control", text)
+
+    def test_headed_macos_27_capture_is_a_failure(self):
+        report = DOCTOR.collect_report(self._fake_run(27), console_owner_fn=lambda: "exampleuser")
+        screen = [probe for probe in report["probes"] if probe["name"] == "screencapture"][0]
+        self.assertTrue(screen["hardFail"])
+        self.assertFalse(screen["ok"])
+        self.assertEqual(screen["note"], DOCTOR.SCREEN_FAIL)
+        text = DOCTOR.render_text(report)
+        self.assertIn("screencapture: FAIL:", text)
+        self.assertEqual(text.count("Full Disk Access is NOT required."), 1)
+
+    def test_headless_capture_stays_a_note(self):
+        for owner in ("", "root", "loginwindow"):
+            report = DOCTOR.collect_report(self._fake_run(27), console_owner_fn=lambda owner=owner: owner)
+            screen = [probe for probe in report["probes"] if probe["name"] == "screencapture"][0]
+            self.assertFalse(screen["hardFail"])
+            self.assertEqual(screen["note"], DOCTOR.SCREEN_NOTE)
 
     def test_executable_code_has_no_reset_command(self):
         hits = []

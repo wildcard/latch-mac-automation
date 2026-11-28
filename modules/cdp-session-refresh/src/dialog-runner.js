@@ -14,20 +14,23 @@ function execText(execFileImpl, script) {
   });
 }
 
-export async function runDialogRecovery(options = {}) {
+async function loadProbe(options, execFileImpl) {
+  if (options.probe) return options.probe;
+  const ran = await execText(execFileImpl, ALLOW_PROBE_SCRIPT);
+  if (!ran.ok || !ran.text) return null;
+  try {
+    return JSON.parse(ran.text);
+  } catch {
+    return null;
+  }
+}
+
+export async function inspectDialog(options = {}) {
   const execFileImpl = options.execFileImpl || defaultExecFile;
   const minIntervalMs = options.minIntervalMs ?? DIALOG_RETRY_MS;
   const nowMs = options.nowMs ?? Date.now();
-  let probe = options.probe;
-  if (!probe) {
-    const ran = await execText(execFileImpl, ALLOW_PROBE_SCRIPT);
-    if (!ran.ok || !ran.text) return { click: false, reason: "ax_untrusted", attempted: false };
-    try {
-      probe = JSON.parse(ran.text);
-    } catch {
-      return { click: false, reason: "ax_untrusted", attempted: false };
-    }
-  }
+  const probe = await loadProbe(options, execFileImpl);
+  if (!probe) return { click: false, reason: "ax_untrusted", attempted: false };
   const shaped = uiFromProbe(probe);
   const decision = decideDialogAction({
     axTrusted: shaped.axTrusted,
@@ -36,7 +39,11 @@ export async function runDialogRecovery(options = {}) {
     lastAttemptAtMs: options.lastAttemptAtMs,
     minIntervalMs,
   });
-  if (!decision.click) return { ...decision, attempted: false };
+  return { ...decision, attempted: false };
+}
+
+export async function clickAllowDialog(options = {}) {
+  const execFileImpl = options.execFileImpl || defaultExecFile;
   const clicked = await execText(execFileImpl, ALLOW_CLICK_SCRIPT);
   const text = clicked.ok ? clicked.text : "click_failed";
   return {
@@ -45,4 +52,10 @@ export async function runDialogRecovery(options = {}) {
     attempted: true,
     button: "Allow",
   };
+}
+
+export async function runDialogRecovery(options = {}) {
+  const decision = await inspectDialog(options);
+  if (!decision.click) return decision;
+  return clickAllowDialog(options);
 }

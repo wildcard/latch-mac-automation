@@ -5,7 +5,8 @@ export const ALLOW_PROBE_SCRIPT = `
 ObjC.import("ApplicationServices");
 function run() {
   if (!$.AXIsProcessTrusted()) return JSON.stringify({ axTrusted: false });
-  var found = { axTrusted: true, processName: "Google Chrome", windowTitle: "", remoteDebugging: false, buttons: [] };
+  var found = { axTrusted: true, processName: "Google Chrome", windowTitle: "", remoteDebugging: false, titleMismatch: false, buttons: [] };
+  var mismatchTitle = "";
   try {
     var se = Application("System Events");
     var chrome = se.processes.byName("Google Chrome");
@@ -26,6 +27,10 @@ function run() {
         for (var s = 0; s < sheets.length; s++) take(sheets[s].staticTexts());
       } catch (e3) {}
       if (texts.join("\\n").toLowerCase().indexOf("remote debugging") === -1) continue;
+      if (title !== "" && title !== "Google Chrome") {
+        if (!mismatchTitle) mismatchTitle = title;
+        continue;
+      }
       var buttons = [];
       try {
         var sheetButtons = [];
@@ -42,7 +47,14 @@ function run() {
       } catch (e5) {}
       found.windowTitle = title;
       found.remoteDebugging = true;
+      found.titleMismatch = false;
       found.buttons = buttons;
+      return JSON.stringify(found);
+    }
+    if (mismatchTitle) {
+      found.windowTitle = mismatchTitle;
+      found.remoteDebugging = true;
+      found.titleMismatch = true;
       return JSON.stringify(found);
     }
   } catch (e6) {}
@@ -85,19 +97,41 @@ function run() {
 }
 `;
 
-export function dialogMatchesAllowPrompt(ui) {
-  if (!ui || ui.processName !== "Google Chrome") return false;
-  const title = ui.windowTitle == null ? "" : String(ui.windowTitle);
-  if (title !== "" && title !== "Google Chrome") return false;
+export function scrubWindowTitle(title) {
+  const clean = String(title || "")
+    .replace(/[A-Za-z][A-Za-z0-9+.-]*:\/\/\S+/g, "[url]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean.length > 80 ? clean.slice(0, 80) : clean;
+}
+
+export function classifyDialog(ui) {
+  if (!ui || ui.processName !== "Google Chrome") return { match: false, reason: "no_match" };
   const texts = Array.isArray(ui.staticTexts) ? ui.staticTexts : [];
-  if (!texts.join("\n").toLowerCase().includes("remote debugging")) return false;
+  const remote = texts.join("\n").toLowerCase().includes("remote debugging");
+  const title = ui.windowTitle == null ? "" : String(ui.windowTitle);
+  const titleOk = title === "" || title === "Google Chrome";
+  if (remote && !titleOk) {
+    return { match: false, reason: "title_mismatch", title: scrubWindowTitle(title) };
+  }
   const buttons = Array.isArray(ui.buttons) ? ui.buttons : [];
-  return buttons.includes("Allow");
+  if (!remote || !buttons.includes("Allow")) return { match: false, reason: "no_match" };
+  return { match: true, reason: "allow" };
+}
+
+export function dialogMatchesAllowPrompt(ui) {
+  return classifyDialog(ui).match === true;
 }
 
 export function decideDialogAction({ axTrusted, ui, nowMs, lastAttemptAtMs, minIntervalMs = DIALOG_RETRY_MS }) {
   if (axTrusted !== true) return { click: false, reason: "ax_untrusted" };
-  if (!dialogMatchesAllowPrompt(ui)) return { click: false, reason: "no_match" };
+  const classified = classifyDialog(ui);
+  if (!classified.match) {
+    if (classified.reason === "title_mismatch") {
+      return { click: false, reason: "title_mismatch", title: classified.title };
+    }
+    return { click: false, reason: "no_match" };
+  }
   if (typeof lastAttemptAtMs === "number" && Number.isFinite(lastAttemptAtMs) && nowMs - lastAttemptAtMs < minIntervalMs) {
     return { click: false, reason: "rate_limited" };
   }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { decideDialogAction, dialogMatchesAllowPrompt } from "../src/dialog.js";
+import { decideDialogAction, dialogMatchesAllowPrompt, scrubWindowTitle } from "../src/dialog.js";
 import { runDialogRecovery } from "../src/dialog-runner.js";
 import { DIALOG_RETRY_MS } from "../src/constants.js";
 
@@ -23,6 +23,27 @@ test("dialog matcher rejects other processes, titles, text, and buttons", () => 
   assert.equal(dialogMatchesAllowPrompt({ ...match, windowTitle: "Save" }), false);
   assert.equal(dialogMatchesAllowPrompt({ ...match, staticTexts: ["Save password"] }), false);
   assert.equal(dialogMatchesAllowPrompt({ ...match, buttons: ["Don't Allow"] }), false);
+});
+
+test("a remote-debugging prompt with the wrong title is a title mismatch", () => {
+  const titled = { ...match, windowTitle: "https://example.com/path secret window" };
+  assert.equal(dialogMatchesAllowPrompt(titled), false);
+  const decision = decideDialogAction({
+    axTrusted: true,
+    ui: titled,
+    nowMs: 10_000,
+    lastAttemptAtMs: null,
+    minIntervalMs: 300,
+  });
+  assert.equal(decision.click, false);
+  assert.equal(decision.reason, "title_mismatch");
+  assert.equal(decision.title, "[url] secret window");
+  assert.equal(decision.title.includes("https://"), false);
+  assert.equal(decision.title.includes("example.com"), false);
+  assert.equal(scrubWindowTitle("x".repeat(120)).length, 80);
+  const probe = fs.readFileSync(new URL("../src/dialog.js", import.meta.url), "utf8");
+  const probeScript = probe.slice(probe.indexOf("ALLOW_PROBE_SCRIPT"), probe.indexOf("ALLOW_CLICK_SCRIPT"));
+  assert.match(probeScript, /title !== "" && title !== "Google Chrome"/);
 });
 
 test("dialog action fails closed without trust and rate-limits retries", () => {

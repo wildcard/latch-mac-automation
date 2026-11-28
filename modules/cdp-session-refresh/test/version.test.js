@@ -11,8 +11,11 @@ const moduleRoot = path.resolve(here, "..");
 const root = path.resolve(here, "../../..");
 
 test("heal core version stays 1.6.0 while the toolchain is 1.7.0", () => {
+  const toolchain = fs.readFileSync(path.join(root, "TOOLCHAIN_VERSION"), "utf8").trim();
   assert.equal(fs.readFileSync(path.join(root, "VERSION"), "utf8").trim(), "1.6.0");
-  assert.equal(fs.readFileSync(path.join(root, "TOOLCHAIN_VERSION"), "utf8").trim(), "1.7.0");
+  assert.equal(toolchain, "1.7.0");
+  const pkg = JSON.parse(fs.readFileSync(path.join(moduleRoot, "package.json"), "utf8"));
+  assert.equal(pkg.version, toolchain);
   const heal = fs.readFileSync(path.join(root, "grok-bot-local-exec-heal.sh"), "utf8");
   assert.match(heal, /KIT_VERSION="1\.6\.0"/);
   const install = fs.readFileSync(path.join(root, "install.sh"), "utf8");
@@ -27,6 +30,7 @@ test("LaunchAgent template is opt-in and uses placeholder paths", () => {
   assert.match(plist, /StandardErrorPath/);
   assert.match(plist, /__HOME__/);
   assert.match(plist, /__NODE__/);
+  assert.match(plist, /<key>ThrottleInterval<\/key>\s*<integer>60<\/integer>/);
   assert.doesNotMatch(plist, /\/Users\//);
   assert.doesNotMatch(plist, /com\.latch\.grok-bot-local-exec-heal/);
   const example = JSON.parse(fs.readFileSync(new URL("../config.example.json", import.meta.url), "utf8"));

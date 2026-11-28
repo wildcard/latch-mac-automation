@@ -1,6 +1,13 @@
 export const POLL_MS = 5000;
 export const TRIGGER_MIN_INTERVAL_MS = 60 * 1000;
 export const DIALOG_RETRY_MS = 300 * 1000;
+export const DIALOG_POLL_MS = 400;
+export const CONNECT_TIMEOUT_MS = 15 * 1000;
+export const POST_ALLOW_SETTLE_MS = 750;
+export const COOKIE_WAIT_MS = 20 * 1000;
+export const COOKIE_POLL_MS = 250;
+export const STALE_LOCK_GRACE_MS = 2 * 1000;
+export const LAUNCHD_THROTTLE_SEC = 60;
 export const DEFAULT_REFRESH_INTERVAL_MIN = 40;
 export const DEFAULT_NEAR_EXPIRY_MIN = 15;
 export const DEFAULT_MAX_STATE_BYTES = 131072;
