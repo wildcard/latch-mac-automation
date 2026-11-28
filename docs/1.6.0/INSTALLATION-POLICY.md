@@ -26,7 +26,7 @@ is needed here. At that inspection:
 | Frozen-heartbeat recovery | Enabled in the installed older policy; threshold 120 seconds |
 | Heartbeat stale threshold / cooldown | 180 / 300 seconds |
 | Codex watcher | Not installed |
-| Global hold / disable | Neither present at inspection |
+| Global hold / disable on replacement | A replacement requires an existing `grok-bot-restart.hold`. `install.sh` does not remove it or change an existing disable control. Clear the hold only with the owner's explicit approval. |
 | Attempt ledger | Absent at inspection; no ledger content was read or changed |
 
 These are configuration observations, not recovery proof or evidence that work is

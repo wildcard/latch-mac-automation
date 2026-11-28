@@ -60,7 +60,32 @@ by synthetic fixtures, not live installation/recovery proof.
 A genuine first install does not require a maintenance flag or a pre-existing
 hold when kit files are absent, the launchd domain is readable, the exact job is
 absent and no watchdog lock is present. The ordinary installer still defaults to
-observe-only. The command below replaces an existing kit.
+observe-only. On a fresh install the plist leaves `HELPER_IDLE_REQUIRED` unset;
+the runtime default is `0`.
+
+### Default replacement: observe-only
+
+In the confirmed maintenance window, follow the same backup, hold and quiet-work
+requirements below, then run the ordinary installer without an active policy:
+
+```sh
+INSTALL_MAINTENANCE_CONFIRMED=1 bash ./install.sh
+```
+
+Add `INSTALL_PREVIOUSLY_UNLOADED=1` only if the watchdog was already unloaded
+during the approved handoff. Do not pass `INSTALL_POLICY_FILE`,
+`INSTALL_RECOVERY_MODE=active` or `INSTALL_HELPER_HEAL=1` for the default replacement.
+
+This switches an active installation to `RECOVERY_MODE=observe` and
+`HEAL_ON_HELPER_MISSING=0`. When `HELPER_IDLE_REQUIRED` is unset, its runtime
+default is `0`; an explicit value in the previous plist is preserved, not reset.
+To pin the choice in a separately reviewed active candidate, `prepare-install.py`
+writes `HELPER_IDLE_REQUIRED=0` by default; pass `--helper-idle-required` when
+preparing that candidate to write `1`. Applying the candidate's policy file, not a
+shell export, persists that choice. The replacement leaves the maintenance hold set
+until the owner explicitly authorizes clearing it.
+
+### Replacement with a reviewed active policy
 
 The following command is **for the confirmed maintenance window only**, after the
 private backups and hold/unload ordering in
