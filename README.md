@@ -1,6 +1,6 @@
 # Latch Mac toolchain
 
-Mac-side toolkit for a Mac automation assistant. It covers Mac automation and computer-use connectivity continuity. The heal core is the existing local-exec self-heal LaunchAgent. Release 1.7.0 adds two opt-in modules and a [rename plan](docs/1.7.0/RENAME-PLAN.md). This change does not rename the GitHub repository.
+Mac-side toolkit for a Mac automation assistant. It covers Mac automation and computer-use connectivity continuity. The heal core is the existing local-exec self-heal LaunchAgent. Release 1.7.0 adds two opt-in modules and a [rename plan](docs/1.7.0/RENAME-PLAN.md). The GitHub repository is `latch-mac-automation`. The previous name redirects.
 
 **Toolchain:** `TOOLCHAIN_VERSION` (current **1.7.0**). **Heal core:** `VERSION` / `KIT_VERSION` stay **1.6.0**.
 

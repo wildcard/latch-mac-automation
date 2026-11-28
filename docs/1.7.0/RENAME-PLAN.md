@@ -1,17 +1,18 @@
 # Rename plan for 1.7.0
 
-This is a proposal. It does not rename the GitHub repository, retag history, cut a release, or move heal-core files.
+The GitHub repository name is `latch-mac-automation`. The previous name redirects. This document does not retag history, cut a release, or move heal-core files.
 
-## Proposed name
+## Chosen name
 
-`latch-mac-toolchain`
+`latch-mac-automation`
 
-The repository is no longer only a self-heal kit. It is the Mac-side toolchain a Mac automation assistant uses for Mac automation and for computer-use connectivity continuity.
+The 1.7.0 proposal named the repository `latch-mac-toolchain`. That proposal is superseded.
 
-Alternatives:
+The repository is the Mac-side toolkit a Mac automation assistant uses for Mac automation and for computer-use connectivity continuity.
 
-- `latch-mac-automation` — names the automation job and leaves out computer-use connectivity continuity.
-- `latch-mac-local-exec` — keeps the historical local-exec name and does not say the repository is now a toolchain.
+Not chosen:
+
+- `latch-mac-local-exec` — keeps the historical local-exec name and does not say the repository covers automation beyond the heal core.
 
 ## What 1.7.0 already changes in docs
 
@@ -76,7 +77,7 @@ The status file stays readable at `~/Library/Logs/GrokBotLocalExecHeal-last.json
 
 ## GitHub rename
 
-The owner performs the rename later. After GitHub renames a repository:
+Done. The repository name is `latch-mac-automation`.
 
 - The repository page is served at the new name.
 - The old web URL, `git clone`, and `git fetch` / `git pull` follow a redirect to the new name.
@@ -84,15 +85,15 @@ The owner performs the rename later. After GitHub renames a repository:
 - The redirect is removed if a new repository is created with the old name. Do not create a placeholder at the old name.
 - Badges, mirrors, and clones outside this repository need their remote URLs updated. The redirect covers them until that happens, and it is not a substitute for updating those remotes.
 
-This plan does not rename the repository, push a new default branch, or publish a release.
+This rename does not retag history or publish a new release.
 
 ## Ordered steps
 
-1. Land the 1.7.0 draft: opt-in modules, toolchain docs, and this plan. Heal files stay where they are.
-2. The owner picks `latch-mac-toolchain` or one of the alternatives above.
+1. Land the 1.7.0 draft: opt-in modules, toolchain docs, and this plan. Heal files stay where they are. Done.
+2. Pick the repository name. Done. The name is `latch-mac-automation`. The proposal `latch-mac-toolchain` is superseded.
 3. If the chosen name differs, a follow-up docs change updates the README and SPEC titles. Behavior stays the same.
-4. The owner renames the GitHub repository. No tag and no release are required for that rename.
-5. Confirm the old URL redirects and that clone and fetch of the old URL still resolve to the new name.
+4. Rename the GitHub repository. Done. No tag and no release were required for that rename.
+5. Confirm the old URL redirects and that clone and fetch of the old URL still resolve to the new name. Done.
 6. Update clones, bookmarks, and remotes that live outside this repository.
 7. In a later change, move heal sources if desired and leave compatibility symlinks at the old git paths and the old installed paths.
 8. Run the label migration above only in that later change, and only while a single heal job is loaded.
