@@ -15,6 +15,24 @@ function tempDir() {
   return dir;
 }
 
+function withPlaywrightStub(fn) {
+  const root = path.join(moduleRoot, "node_modules/playwright-core");
+  const created = !fs.existsSync(path.join(root, "package.json"));
+  if (created) {
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({
+      name: "playwright-core",
+      main: "index.cjs",
+    }));
+    fs.writeFileSync(path.join(root, "index.cjs"), "module.exports = { chromium: { connectOverCDP() {} } };\n");
+  }
+  try {
+    return fn();
+  } finally {
+    if (created) fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 test("dry-run accepts a private config and does not connect", () => {
   const home = tempDir();
   const state = path.join(home, "state");
@@ -28,16 +46,18 @@ test("dry-run accepts a private config and does not connect", () => {
   }));
   fs.chmodSync(config, 0o600);
   const env = { ...process.env, HOME: home, CDP_CONFIG: config };
-  const result = runDryRun(env, { home });
-  assert.equal(result.ok, true, result.errors.join(","));
-  assert.equal(result.endpoint, "http://127.0.0.1:9222");
-  const child = spawnSync(process.execPath, ["src/daemon.js", "--check"], {
-    cwd: moduleRoot,
-    env,
-    encoding: "utf8",
+  withPlaywrightStub(() => {
+    const result = runDryRun(env, { home });
+    assert.equal(result.ok, true, result.errors.join(","));
+    assert.equal(result.endpoint, "http://127.0.0.1:9222");
+    const child = spawnSync(process.execPath, ["src/daemon.js", "--check"], {
+      cwd: moduleRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(child.status, 0, child.stderr);
+    assert.match(child.stdout, /check ok/);
   });
-  assert.equal(child.status, 0, child.stderr);
-  assert.match(child.stdout, /check ok/);
   fs.chmodSync(config, 0o644);
   const open = spawnSync(process.execPath, ["src/daemon.js", "--dry-run"], {
     cwd: moduleRoot,
@@ -46,6 +66,28 @@ test("dry-run accepts a private config and does not connect", () => {
   });
   assert.equal(open.status, 1);
   assert.match(open.stderr, /EPERM|check/);
+});
+
+test("dry-run fails when playwright-core does not resolve", () => {
+  const home = tempDir();
+  const state = path.join(home, "state");
+  fs.mkdirSync(state, { mode: 0o700 });
+  const config = path.join(home, "config.json");
+  fs.writeFileSync(config, JSON.stringify({
+    STATE_DIR: state,
+    TARGET_URL: "https://example.com/",
+    VERIFY_URLS: ["https://example.com/health"],
+    COOKIE_DOMAIN: "example.com",
+  }));
+  fs.chmodSync(config, 0o600);
+  const result = runDryRun({ ...process.env, HOME: home, CDP_CONFIG: config }, {
+    home,
+    loadChromium() {
+      throw Object.assign(new Error("playwright-core is not installed"), { code: "EDEPEND" });
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.includes("EDEPEND"));
 });
 
 test("a config error exits 0 so launchd does not restart it", () => {

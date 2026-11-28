@@ -16,7 +16,7 @@ Neither module is installed by `install.sh`. The heal LaunchAgent label stays `c
 
 ### CDP session refresh
 
-`modules/cdp-session-refresh/` is a long-lived Node daemon. It attaches to an already-running Chrome with one `chromium.connectOverCDP` client, refreshes a configured site session, and writes a Playwright storage-state file. It does not launch Chrome, does not use Safari, and does not use a temporary browser profile. Site and account values come from the operator's config. The repository example uses `example.com` only.
+`modules/cdp-session-refresh/` is a long-lived Node daemon. It attaches to an already-running Chrome with one `chromium.connectOverCDP` client, refreshes a configured site session, and writes a Playwright storage-state file. It does not launch Chrome, does not use Safari, and does not use a temporary browser profile. Site and account values come from the operator's config. The repository example uses `example.com` only. Every `COOKIE_NAMES` entry must change value on refresh. A name that keeps its previous value fails the refresh with `ENOCOOKIE`, and the state file is left as it was.
 
 ```bash
 NODE_BIN="$(command -v node)" modules/cdp-session-refresh/install-launchagent.sh

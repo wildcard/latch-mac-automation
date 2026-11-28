@@ -42,35 +42,67 @@ function createExclusive(filePath, pid) {
   return { fd, stat: fs.fstatSync(fd) };
 }
 
-// Replace a stale lock by publishing a private inode, then keeping it only if
-// that same inode is still the path after the rename.
+function closeQuiet(fd) {
+  try { fs.closeSync(fd); } catch { /* already closed */ }
+}
+
+function unlinkQuiet(filePath) {
+  try { fs.unlinkSync(filePath); } catch { /* already gone */ }
+}
+
+// link() fails with EEXIST and does not replace a lock created in the gap.
+function restoreWithoutOverwrite(aside, lockPath) {
+  try {
+    fs.linkSync(aside, lockPath);
+  } catch (err) {
+    if (err.code !== "EEXIST") throw err;
+  }
+}
+
+// Move the stale lock aside, confirm its pid is still dead, then create the
+// new lock only with O_EXCL. Never rename onto the lock path.
 function reclaimStale(lockPath, pid) {
-  const rand = crypto.randomBytes(6).toString("hex");
-  const claimPath = `${lockPath}.claim.${pid}.${rand}`;
+  const aside = `${lockPath}.claim.${pid}.${crypto.randomBytes(6).toString("hex")}`;
+  try {
+    fs.renameSync(lockPath, aside);
+  } catch (err) {
+    if (err.code === "ENOENT") return null;
+    throw err;
+  }
+
+  let owner;
+  try {
+    owner = readLockPid(aside);
+  } catch (err) {
+    restoreWithoutOverwrite(aside, lockPath);
+    unlinkQuiet(aside);
+    throw err;
+  }
+  if (owner != null && pidAlive(owner)) {
+    restoreWithoutOverwrite(aside, lockPath);
+    unlinkQuiet(aside);
+    return null;
+  }
+
   let created;
   try {
-    created = createExclusive(claimPath, pid);
+    created = createExclusive(lockPath, pid);
   } catch (err) {
+    unlinkQuiet(aside);
     if (err.code === "EEXIST") return null;
     throw err;
   }
-  try {
-    fs.renameSync(claimPath, lockPath);
-  } catch (err) {
-    try { fs.closeSync(created.fd); } catch { /* already closed */ }
-    try { fs.unlinkSync(claimPath); } catch { /* already gone */ }
-    if (err.code === "ENOENT" || err.code === "EEXIST") return null;
-    throw err;
-  }
+  unlinkQuiet(aside);
+
   let current;
   try {
     current = fs.lstatSync(lockPath);
   } catch {
-    try { fs.closeSync(created.fd); } catch { /* already closed */ }
+    closeQuiet(created.fd);
     return null;
   }
   if (current.ino !== created.stat.ino || readLockPid(lockPath) !== pid) {
-    try { fs.closeSync(created.fd); } catch { /* already closed */ }
+    closeQuiet(created.fd);
     return null;
   }
   return { fd: created.fd, path: lockPath, pid };

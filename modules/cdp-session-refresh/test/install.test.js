@@ -26,6 +26,12 @@ function dest(home) {
   return path.join(home, "Library/Application Support/Latch/cdp-session-refresh");
 }
 
+function plistBackups(plist) {
+  const dir = path.dirname(plist);
+  const prefix = `${path.basename(plist)}.bak.`;
+  return fs.readdirSync(dir).filter((name) => name.startsWith(prefix)).sort();
+}
+
 test("installer copies files without loading unless INSTALL_LOAD=1", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cdp-copy-"));
   const copied = run(home, {});
@@ -68,14 +74,23 @@ test("INSTALL_LOAD backs up the plist only after the gates pass", () => {
   const busy = run(home, { INSTALL_LOAD: "1", INSTALL_SKIP_LAUNCHD: "1", LSOF_BIN: lsof });
   assert.notEqual(busy.status, 0, busy.stdout);
   assert.match(busy.stderr, /4321/);
-  assert.equal(fs.existsSync(`${plist}.bak`), false);
+  assert.equal(plistBackups(plist).length, 0);
   assert.equal(fs.readFileSync(plist, "utf8"), "previous-plist\n");
   fs.writeFileSync(lsof, "#!/bin/sh\nexit 1\n");
   const loaded = run(home, { INSTALL_LOAD: "1", INSTALL_SKIP_LAUNCHD: "1", LSOF_BIN: lsof });
   assert.equal(loaded.status, 0, loaded.stderr);
-  assert.equal(fs.readFileSync(`${plist}.bak`, "utf8"), "previous-plist\n");
+  const first = plistBackups(plist);
+  assert.equal(first.length, 1);
+  const backupDir = path.dirname(plist);
+  assert.equal(fs.readFileSync(path.join(backupDir, first[0]), "utf8"), "previous-plist\n");
+  assert.equal(fs.existsSync(`${plist}.bak`), false);
   assert.match(fs.readFileSync(plist, "utf8"), /com\.latch\.mac-toolchain\.cdp-session-refresh/);
   assert.match(fs.readFileSync(plist, "utf8"), /ThrottleInterval/);
+  const again = run(home, { INSTALL_LOAD: "1", INSTALL_SKIP_LAUNCHD: "1", LSOF_BIN: lsof });
+  assert.equal(again.status, 0, again.stderr);
+  const second = plistBackups(plist);
+  assert.equal(second.length, 2);
+  assert.equal(fs.readFileSync(path.join(backupDir, first[0]), "utf8"), "previous-plist\n");
 });
 
 test("a failed copy would keep the previous src because replacement is staged", () => {
@@ -87,6 +102,10 @@ test("a failed copy would keep the previous src because replacement is staged", 
   const marker = path.join(dest(home), "src/marker.txt");
   fs.writeFileSync(marker, "old");
   assert.equal(run(home, {}).status, 0, "second copy");
+  const root = dest(home);
+  const names = fs.readdirSync(root);
+  assert.equal(names.some((name) => name.startsWith(".src-prev.")), false);
+  assert.equal(names.some((name) => name.startsWith(".stage.")), false);
   assert.equal(fs.existsSync(marker), false);
-  assert.equal(fs.existsSync(path.join(dest(home), "src/daemon.js")), true);
+  assert.equal(fs.existsSync(path.join(root, "src/daemon.js")), true);
 });

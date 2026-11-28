@@ -67,7 +67,10 @@ if [[ -e "$DEST/src" || -L "$DEST/src" ]]; then
   mv "$DEST/src" "$PREV/src"
 fi
 mv "$STAGE/src" "$DEST/src"
-PREV=""
+if [[ -n "$PREV" ]]; then
+  rm -rf "$PREV"
+  PREV=""
+fi
 mv "$STAGE/package.json" "$DEST/package.json"
 mv "$STAGE/config.example.json" "$DEST/config.example.json"
 rm -rf "$STAGE"
@@ -102,9 +105,24 @@ with open(target, "wb") as handle:
     plistlib.dump(data, handle)
 PY
 
+# Timestamped backups never replace an older .bak or .bak.<stamp> file.
+backup_plist() {
+  local stamp dest n
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  dest="${PLIST_DST}.bak.${stamp}"
+  n=0
+  while [[ -e "$dest" ]]; do
+    n=$((n + 1))
+    dest="${PLIST_DST}.bak.${stamp}.${n}"
+  done
+  mv "$PLIST_DST" "$dest"
+  printf '%s\n' "$dest"
+}
+
 install_plist() {
-  if [[ -f "$PLIST_DST" ]]; then
-    mv "$PLIST_DST" "${PLIST_DST}.bak"
+  BACKUP_PATH=""
+  if [[ -e "$PLIST_DST" ]]; then
+    BACKUP_PATH="$(backup_plist)"
   fi
   mv "$NEW_PLIST" "$PLIST_DST"
   NEW_PLIST=""
@@ -172,6 +190,7 @@ fi
 
 UID_NUM="$(id -u)"
 DOMAIN="gui/${UID_NUM}"
+BACKUP_PATH=""
 if [[ "$SKIP_LAUNCHD" != "1" ]]; then
   launchctl bootout "${DOMAIN}/${LABEL}" 2>/dev/null || true
 fi
@@ -181,7 +200,11 @@ if [[ "$SKIP_LAUNCHD" == "1" ]]; then
   exit 0
 fi
 if ! launchctl bootstrap "$DOMAIN" "$PLIST_DST"; then
-  echo "launchctl bootstrap failed. The previous plist is ${PLIST_DST}.bak" >&2
+  if [[ -n "$BACKUP_PATH" ]]; then
+    echo "launchctl bootstrap failed. The previous plist is ${BACKUP_PATH}" >&2
+  else
+    echo "launchctl bootstrap failed." >&2
+  fi
   exit 1
 fi
 echo "Loaded ${LABEL}."

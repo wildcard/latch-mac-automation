@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { loadChromium } from "./browser.js";
 import { loadConfig } from "./config.js";
 import { assertLoopbackCdpUrl, resolveCdpUrl } from "./endpoint.js";
 import { inspectPidLock } from "./lock.js";
@@ -37,5 +38,11 @@ export function runDryRun(env = process.env, options = {}) {
   }
   const lock = inspectPidLock(config.paths.lockFile);
   if (!lock.ok) errors.push(lock.reason);
+  const resolvePlaywright = options.loadChromium || loadChromium;
+  try {
+    resolvePlaywright();
+  } catch (err) {
+    errors.push(err.code || "EDEPEND");
+  }
   return { ok: errors.length === 0, errors, endpoint };
 }
