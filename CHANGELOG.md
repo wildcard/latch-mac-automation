@@ -4,28 +4,36 @@
 
 - Docs: the GitHub repository name is `latch-mac-automation`. Requests to the previous name redirect. LaunchAgent labels, installed paths, script filenames, and `VERSION` / `KIT_VERSION` / `TOOLCHAIN_VERSION` are unchanged.
 
-## 1.7.0 — toolchain modules (draft)
+## 1.7.0 — 2026-11-27
+
+Toolchain 1.7.0, heal core 1.6.0. Released as tag `v1.7.0` (PR #6).
 
 The kit is now framed as a Mac toolchain for Mac automation and computer-use connectivity continuity. Heal-core files, heal behavior, and LaunchAgent label `com.latch.grok-bot-local-exec-heal` are unchanged. `VERSION` and `KIT_VERSION` stay `1.6.0` because the heal script writes `kitVersion` into `last.json` on every tick. `TOOLCHAIN_VERSION` is `1.7.0`.
 
 - **CDP session refresh (opt-in).** `modules/cdp-session-refresh/` attaches one `connectOverCDP` client to persistent Chrome, deletes prior target-domain cookies before navigation, and exports `{cookies, origins: []}`. State and status files are created mode `0600` before they are written. `STATE_DIR` must be mode `0700`, owned by the current user, and not a symlink. Config files are refused when they are symlinks or group/world accessible. Cookie values are not logged. A `refresh.now` file is polled every 5 seconds. The LaunchAgent label is `com.latch.mac-toolchain.cdp-session-refresh`, installed only by `modules/cdp-session-refresh/install-launchagent.sh`.
 - **Permissions doctor (read-only).** `modules/permissions-doctor/permissions-doctor.py` reports Device Control, Data Access, and Screen & System Audio Recording on macOS 27 and later, and Accessibility plus Screen Recording before that. Full Disk Access is not required. A failed `screencapture -x` is a note on a headless Mac. On a headed Mac running macOS 27 or later it is a failure. The temporary capture file is deleted. The doctor does not change settings.
-- **Review fixes in this draft.** The CDP job loads only with `INSTALL_LOAD=1` after a mode-`0600` config and `playwright-core` are present. Connect and the optional Allow click overlap, and a second CDP client is refused. Empty cookie exports do not replace the state file. Verification uses the browser cookie jar. Every `COOKIE_NAMES` entry must rotate or the refresh fails with `ENOCOOKIE`. `--check` requires a real `CDP_CONFIG`, resolves `playwright-core`, and reports `peer:<pid>` for another established client. A foreign client at startup exits 0. A stale lock is moved aside and replaced only with an exclusive create.
+- **Review fixes before release.** The CDP job loads only with `INSTALL_LOAD=1` after a mode-`0600` config and `playwright-core` are present. Connect and the optional Allow click overlap, and a second CDP client is refused. Empty cookie exports do not replace the state file. Verification uses the browser cookie jar. Every `COOKIE_NAMES` entry must rotate or the refresh fails with `ENOCOOKIE`. `--check` requires a real `CDP_CONFIG`, resolves `playwright-core`, and reports `peer:<pid>` for another established client. A foreign client at startup exits 0. A stale lock is moved aside and replaced only with an exclusive create.
 - **Rename plan.** [docs/1.7.0/RENAME-PLAN.md](docs/1.7.0/RENAME-PLAN.md) shipped with 1.7.0. The chosen repository name is recorded under Unreleased.
-- Tests: `node --test modules/cdp-session-refresh/test/*.test.js` uses mocks (no Chrome, no network). The doctor is covered by `python3 -m unittest discover -s . -p 'test_*.py'` with stubbed `sw_vers`, `osascript`, and `screencapture`. Existing heal, guard, Codex, and worker-beacon suites stay in place.
+- Tests: `node --test modules/cdp-session-refresh/test/*.test.js` uses mocks (no Chrome, no network). The doctor is covered by `python3 -m unittest discover -s . -p 'test_*.py'` with stubbed `sw_vers`, `osascript`, and `screencapture`. Existing heal, guard, Codex, and worker-beacon suites stay in place. Release run: heal 122/0, python 69 OK, beacon 15/0, cdp 56/56.
+- **Known follow-ups.** An `EPEER` exit at startup exits 0, so restart the job by hand once the conflicting client is gone. On macOS 27 and later the doctor names the permissions without detecting their state.
 
-## 1.6.0 review follow-up
+## 1.6.0 — 2026-11-27
+
+Heal core 1.6.0. Released as tag `v1.6.0` (PR #5). Work began 2026-10-12; the dated parts below are the steps that shipped together in this release.
+
+### Review follow-up
 
 - Recover a confirmed absent Grok process in active mode without requiring a crash report. Keep recorded quits, stop controls, continuity, and restart budgets intact. Codex remains crash-only.
-- Allow a genuine first install without a maintenance flag or prior hold; keep both for replacement. Candidate preparation works without launchd on Linux, and prepared helper idle leases are opt-in.
+- Allow a genuine first install without a maintenance flag or prior hold; keep both for replacement. Candidate preparation works without launchd on Linux, and prepared helper idle leases are opt-in (`HELPER_IDLE_REQUIRED` defaults to `0`).
+- Fix the Darwin check order in `install.sh` and the hermetic test shims. Release run: run-tests 122/0, unittest 62 OK, worker-beacon 15/15.
 
-## 1.6.0 clock correction — 2026-10-20 (source only)
+### Clock correction — 2026-10-20
 
 - Diagnose the failed bounded crash proof: matching crash detected, but separate Apple Python 3.9 `monotonic()` origins made continuity refuse recovery before any attempt was recorded.
 - Use Darwin's system-wide, sleep-excluding `CLOCK_UPTIME_RAW`; tag observation records by version/source and require a fresh observation on migration. Retain all clock/stop/budget gates and fail closed without a relative-clock fallback.
 - Add separate-interpreter and bypass-free reopen fixtures. No reinstall, re-enable, new live fault or merge. See [failure analysis](docs/1.6.0/RECOVERY-FAILURE-2026-10-20.md).
 
-## 1.6.0 maintenance follow-up — 2026-10-20 (draft)
+### Maintenance follow-up — 2026-10-20
 
 - Prepare a private complete install candidate and source/installed-file drift manifest without touching the running kit. Persist a reviewed allowlisted policy file after environment merge. Malformed prior plist migration fails before executable replacement.
 - Support an explicit previously-unloaded maintenance handoff after a consistent rollback snapshot; verify domain access and exact-job absence before copying executables.
@@ -34,7 +42,7 @@ The kit is now framed as a Mac toolchain for Mac automation and computer-use con
 - Validate selected Codex/ChatGPT bundle and executable identities, open the configured app path, refresh presence before opening, and reject production any-exit. Bound report reads and remove the default private-database readiness path.
 - Preserve per-key budgets, backoff, continuity, helper floor suppression, no-force-kill and rollback requirements. Live recovery, authoritative wake/all-lanes idleness and full prior-bot/cross-bot transcript coverage remain open. No installation or merge performed. See the [maintenance packet](docs/1.6.0/MAINTENANCE-CANDIDATE.md).
 
-## 1.6.0 — 2026-10-12
+### Keep-alive and follow-up review — 2026-10-12
 
 - Follow-up review: normalize macOS report fractions for Python 3.9 using synthetic fixtures; use a single argv-free Codex process snapshot; remove installer kickstart/direct extra tick; stop incomplete gentle quits without force killing or duplicate open; expose mode/clock/guard status; verify owned 0600 legacy ledger caps; minimize identifying metadata in current review docs. Earlier commits retain removed metadata; no history rewrite or repository-wide privacy clearance is claimed.
 
