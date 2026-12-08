@@ -1,6 +1,6 @@
 # Chrome extension bridge (opt-in)
 
-> **Status: smoke-tested live; refresh partly verified.** Verified on one Mac (Chrome 158, Playwright Extension 0.7.0, token mode): connecting raises no prompt, repeat connects never re-prompt, the profile and Google account guard passes, the account-probe selectors work, `--once` dry runs export a fresh, in-scope session cookie that authenticates a headless fetch (and is rejected without it), and client tabs close on disconnect. **Not verified:** a refresh that needs the sign-in redirect, because the extension cannot clear cookies and the sites tested do not re-issue a cookie while the old one is still valid (see Known limits); the debugging infobar on the controlled tab; surviving a Chrome restart; a long daemon run. Not installed by `install.sh`. Follow [MIGRATION.md](MIGRATION.md).
+> **Status: opt-in; connect, clicks, guard and one-shot dry runs verified live; refresh that needs a sign-in redirect is not.** Verified on one Mac (Chrome 158, Playwright Extension 0.7.0, token mode): connecting raises no prompt (first connect and every repeat), the profile and Google account guard passes, page-level clicks and typing work (`npm run prove`, see below), a connection stayed usable through a long run with periodic reconnects, `--once` dry runs export a fresh in-scope session cookie that authenticates a headless fetch (and is rejected without it), and client tabs close on disconnect. **Not verified:** a refresh that needs the sign-in redirect and the Google/SSO click on a live site (the extension cannot clear cookies, and the sites tested do not re-issue a cookie while the old one is valid); surviving a Chrome restart; a multi-day daemon run. Not installed by `install.sh`; no LaunchAgent. Follow [MIGRATION.md](MIGRATION.md).
 
 A long-lived Node daemon that keeps a site session fresh in the operator's everyday, signed-in Chrome profile, and writes a Playwright storage-state file (`{cookies, origins: []}`). It is the successor to [`../cdp-session-refresh`](../cdp-session-refresh) for machines where the remote-debugging prompt is the problem.
 
@@ -60,7 +60,8 @@ What it adds on top: the connection and token handling, a profile account guard,
    ```bash
    node src/smoke.js --config /path/to/config.json
    ```
-8. Run: `node src/daemon.js --config /path/to/config.json`. Create the file named by `TRIGGER_FILE` (default `refresh.now` in `STATE_DIR`) to force a refresh. Status is in `status.json`.
+8. Prove clicks and stability (optional, harmless target, never submits a form): `node src/prove.js --config /path/to/config.json --out /absolute/receipts/dir --minutes 45`. It runs the profile guard first, then every 2 minutes opens a tab of its own, clicks and types with page-level CDP input events (not OS mouse or keyboard), follows one link to `example.com`, saves a page screenshot and closes the tab. Every 5th cycle it disconnects and reconnects. Results are in `events.jsonl`. Exit 0 only when every cycle passed.
+9. Run: `node src/daemon.js --config /path/to/config.json`. Create the file named by `TRIGGER_FILE` (default `refresh.now` in `STATE_DIR`) to force a refresh. Status is in `status.json`.
 
 ## Warning bar and what the token allows
 
@@ -71,12 +72,17 @@ What it adds on top: the connection and token handling, a profile account guard,
 
 ## Known limits
 
-- **Cookie clearing.** The extension refuses `Target.attachToTarget`, `Storage.setCookies`/`clearCookies` and `Network.clearBrowserCookies`, so prior session cookies cannot be deleted before sign-in (logged as `CLEAR_COOKIES_UNAVAILABLE`). Stripping the `Cookie` request header with a Fetch route also does not work in Chrome 158, so that approach was dropped. Some sites do not issue a new session cookie while the old one is still valid. In that case the target reports `valid_cookie_not_reissued` with the time the cookie expires, and the daemon retries shortly after that time. Result: a short gap per cookie lifetime instead of a refresh before expiry. Until the extension is replaced by one with the `cookies` permission, the module cannot refresh such a site early.
-- **Re-issue is site-dependent.** On the same site, one dry run returned a new cookie while a cookie from another tool was still valid, and later runs did not while the module's own cookie was valid. The cause is not established.
-- **`--once` flags.** `--once`, `--output-dir DIR`, `--target ID`, `--no-click`, `--keep` run a single refresh into a temporary directory and delete it unless `--keep`. Use `--no-click` to skip CDP clicks. Clicks have not been exercised live.
+- **No cookie clearing or setting.** The extension refuses `Target.attachToTarget`, `Target.attachToBrowserTarget`, `Storage.setCookies`/`clearCookies` and `Network.clearBrowserCookies`, and it has no `cookies` permission. Prior session cookies cannot be deleted before sign-in (logged as `CLEAR_COOKIES_UNAVAILABLE`), and cookies cannot be injected. Stripping the `Cookie` request header with a Fetch route does not work in Chrome 158, so that approach was dropped. Reading cookies works.
+- **Valid cookies are not re-issued.** Some sites do not issue a new session cookie while the old one is still valid. The target then reports `valid_cookie_not_reissued` with the time the cookie expires, and the daemon retries shortly after that time. Result: a short gap per cookie lifetime instead of a refresh before expiry. On the same site, one dry run did get a new cookie while a cookie from another tool was valid and later ones did not; the cause is not established. Until the extension is replaced by one with the `cookies` permission, this module cannot refresh such a site early.
+- **A connect plus the profile guard takes about 10 s.** The websocket connect itself is about 0.2 s once Chrome is running. The account guard then loads the Google account page, which accounts for the rest. The guard result is cached for 30 minutes inside the daemon.
+- **Chrome debugging bar.** Chrome shows "Playwright Extension started debugging this browser" with a Cancel button on the controlled tab while a client is connected. Cancel detaches the client; the daemon reconnects.
+- **Chrome restart survival is not tested.** Whether the token connection comes back by itself after Chrome is quit and relaunched has not been checked on a live machine.
+- **Clicks on live sign-in pages are not tested.** Clicks and typing are proven on a harmless page. The "Continue with Google" and account-chooser clicks on a real SSO flow have not been run through the extension.
 - **Alpha Playwright.** `connectOverCDP('extension://chrome/<profile>')` exists in the Playwright 1.66 alpha line, not in stable 1.65.x. `package.json` pins `playwright-core@1.66.0-alpha-2026-12-06` exactly. The API can change before 1.66 is released.
 - **Token mode opens a new tab only.** The client cannot take over tabs the person already has open. Pages that embed another extension's frame (`chrome-extension://`, `chrome://`) make Chrome detach the debugger.
 - **Account probe selectors** for the Google account page worked on the page layout seen at test time. If Google changes it, the guard fails closed and nothing is exported; the smoke test shows it first.
+- **A session cookie with no expiry** (`expires` unset) is not recognised as "still valid"; if the site does not re-issue it, the target reports `no_cookies` after the full wait.
+- **`--once` flags.** `--once`, `--output-dir DIR`, `--target ID`, `--no-click`, `--keep` run a single refresh into a temporary directory and delete it unless `--keep`. Use `--no-click` to skip CDP clicks.
 - **macOS only** for the Keychain lookup (`/usr/bin/security`).
 - No LaunchAgent is provided yet.
 
@@ -86,4 +92,4 @@ What it adds on top: the connection and token handling, a profile account guard,
 cd modules/chrome-extension-bridge && npm install --ignore-scripts && npm test
 ```
 
-Mocks only: config validation, host scope, account decision, state-file guards, lock, token, logger redaction, refresh flow with a fake browser context.
+Mocks only (plus `prove.js` argument checks): config validation, host scope, account decision, state-file guards, lock, token, logger redaction, refresh flow with a fake browser context.

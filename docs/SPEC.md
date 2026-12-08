@@ -1,6 +1,6 @@
 # Latch Mac toolchain — specification
 
-**Toolchain:** 1.7.0. **Heal core:** `mac-local-exec-self-heal` **1.6.0** (contract first written for 1.3.0, 2026-10-02). Heal behavior below is unchanged in 1.7.0.
+**Toolchain:** 1.8.0. **Heal core:** `mac-local-exec-self-heal` **1.6.0** (contract first written for 1.3.0, 2026-10-02). Heal behavior below is unchanged in 1.7.0 and 1.8.0.
 **Date:** 2026-10-12 for the heal contract. Toolchain sections belong to the 1.7.0 draft.
 
 ## Contract

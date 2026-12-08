@@ -10,10 +10,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const moduleRoot = path.resolve(here, "..");
 const root = path.resolve(here, "../../..");
 
-test("heal core version stays 1.6.0 while the toolchain is 1.7.0", () => {
+test("heal core version stays 1.6.0 while the toolchain is 1.8.0", () => {
   const toolchain = fs.readFileSync(path.join(root, "TOOLCHAIN_VERSION"), "utf8").trim();
   assert.equal(fs.readFileSync(path.join(root, "VERSION"), "utf8").trim(), "1.6.0");
-  assert.equal(toolchain, "1.7.0");
+  assert.equal(toolchain, "1.8.0");
   const pkg = JSON.parse(fs.readFileSync(path.join(moduleRoot, "package.json"), "utf8"));
   assert.equal(pkg.version, toolchain);
   const heal = fs.readFileSync(path.join(root, "grok-bot-local-exec-heal.sh"), "utf8");

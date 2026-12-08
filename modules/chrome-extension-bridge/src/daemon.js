@@ -115,7 +115,8 @@ async function main() {
     if (!context) throw new Error("no browser context");
     ensureProfile.reset();
     await ensureProfile();
-    for (const t of config.targets) await runTarget(t, true);
+    // Not forced: a reconnect must not re-run sign-ins that are not due (isDue still runs first runs, near expiry and retries).
+    for (const t of config.targets) await runTarget(t, false);
 
     let errStreak = 0;
     while (browser.isConnected() && !stopping) {
