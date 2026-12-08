@@ -38,6 +38,7 @@ const TARGET_KEYS = new Set([
   "SAVE_SCOPE",
   "OUTPUT_PATH",
   "VERIFY_URLS",
+  "STRIP_COOKIE_HEADER",
 ]);
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -163,7 +164,10 @@ export function normalizeConfig(raw, { home = os.homedir() } = {}) {
     const expandedOut = t.OUTPUT_PATH.startsWith("~") ? expandHome(t.OUTPUT_PATH, home) : t.OUTPUT_PATH;
     const outPath = path.isAbsolute(expandedOut) ? expandedOut : path.join(stateDir, expandedOut);
     if (!isInside(stateDir, outPath)) throw bad(`${k}.OUTPUT_PATH`, "must be inside STATE_DIR");
+    const strip = t.STRIP_COOKIE_HEADER ?? true;
+    if (typeof strip !== "boolean") throw bad(`${k}.STRIP_COOKIE_HEADER`);
     return Object.freeze({
+      stripCookieHeader: strip,
       name: t.NAME,
       signInUrl: signIn.toString(),
       cookieHostSuffix: suffix,

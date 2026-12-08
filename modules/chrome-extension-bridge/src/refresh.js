@@ -24,13 +24,26 @@ export async function refreshTarget({ context, config, target, log, ensureProfil
   try {
     // Best effort: delete prior session cookies so the sign-in mints new ones. The Playwright Extension refuses
     // Target.attachToTarget, so this usually fails there; freshness is then enforced by the prior-value check below.
+    let cleared = false;
     try {
       const cdp = await context.newCDPSession(page);
       for (const name of names) await cdp.send("Network.deleteCookies", { name, domain: `.${target.cookieHostSuffix}` });
       await cdp.detach().catch(() => {});
+      cleared = true;
       log("CLEARED_PRIOR_COOKIES", tag);
     } catch (err) {
       log("CLEAR_COOKIES_UNAVAILABLE", tag, err?.message || String(err));
+    }
+    // The extension cannot delete cookies, so a still-valid session cookie would make the site skip the sign-in and no new
+    // cookie would be minted. Instead, drop the Cookie header on this tab's requests to in-scope hosts only. Nothing is
+    // deleted or added in the browser; the site simply sees a logged-out request, and its Set-Cookie replaces the old value.
+    if (!cleared && target.stripCookieHeader) {
+      await page.route((u) => hostInScope(u.hostname, target.cookieHostSuffix, target.excludeHostSuffixes), async (route) => {
+        const headers = { ...route.request().headers() };
+        for (const k of Object.keys(headers)) if (k.toLowerCase() === "cookie") delete headers[k];
+        await route.continue({ headers });
+      });
+      log("COOKIE_HEADER_STRIP_ON", tag);
     }
     log("NAV_SIGN_IN", tag);
     await page.goto(target.signInUrl, { waitUntil: "commit", timeout: 30000 });

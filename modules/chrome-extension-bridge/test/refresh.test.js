@@ -22,11 +22,14 @@ const c = (name, value, domain, extra = {}) => ({ name, value, domain, path: "/"
 function fakeContext(cookieSequence) {
   let i = 0;
   const closed = [];
+  const routes = [];
   return {
     closed,
+    routes,
     cookies: async () => cookieSequence[Math.min(i++, cookieSequence.length - 1)],
     newCDPSession: async () => { throw new Error("Target.attachToTarget refused"); },
     newPage: async () => ({
+      route: async (matcher, handler) => { routes.push({ matcher, handler }); },
       goto: async () => {},
       url: () => "https://preview.example.com/",
       waitForTimeout: async () => {},
@@ -76,4 +79,25 @@ test("log lines never contain cookie values", async () => {
   await refreshTarget({ context: ctx, config, target, log: (...a) => lines.push(a.join(" ")), ensureProfile: async () => {} });
   assert.ok(lines.length > 0);
   assert.ok(!lines.join("\n").includes("SUPERSECRETVALUE"));
+});
+
+test("cookie header strip: registered only for in-scope hosts, removes Cookie, keeps other headers", async () => {
+  const { target, config } = mk();
+  const ctx = fakeContext([[], [c("session", "NEW", ".example.com")]]);
+  await refreshTarget({ context: ctx, config, target, log: quiet, ensureProfile: async () => {} });
+  assert.equal(ctx.routes.length, 1);
+  const { matcher, handler } = ctx.routes[0];
+  assert.ok(matcher(new URL("https://preview.example.com/x")));
+  assert.ok(!matcher(new URL("https://live.example.com/x")));
+  assert.ok(!matcher(new URL("https://accounts.google.com/")));
+  let sent;
+  await handler({ request: () => ({ headers: () => ({ Cookie: "a=b", "user-agent": "ua" }) }), continue: async (o) => { sent = o; } });
+  assert.deepEqual(sent.headers, { "user-agent": "ua" });
+});
+
+test("STRIP_COOKIE_HEADER false registers no route", async () => {
+  const { target, config } = mk({ STRIP_COOKIE_HEADER: false });
+  const ctx = fakeContext([[], [c("session", "NEW", ".example.com")]]);
+  await refreshTarget({ context: ctx, config, target, log: quiet, ensureProfile: async () => {} });
+  assert.equal(ctx.routes.length, 0);
 });
