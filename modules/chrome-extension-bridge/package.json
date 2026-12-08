@@ -1,0 +1,19 @@
+{
+  "name": "latch-chrome-extension-bridge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Opt-in Chrome automation through the Playwright Extension (token mode): no remote-debugging prompt per connection.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/daemon.js",
+    "check": "node src/daemon.js --check",
+    "smoke": "node src/smoke.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0-alpha-2026-12-06"
+  }
+}

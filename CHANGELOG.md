@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Chrome extension bridge (opt-in, new).** `modules/chrome-extension-bridge/` refreshes a site session through the Playwright Extension in token mode instead of remote debugging, so there is no "Allow remote debugging?" prompt per connection. Config-driven (`config.example.json`, `example.com` only), with an exact-email account chooser, a profile account guard, an exact-host cookie filter, mode-`0600` size-capped state files, a lock, reconnect with backoff, and token and cookie redaction. Pins `playwright-core@1.66.0-alpha-2026-12-06`. Status: untested against a live Chrome; mocked tests only (`node --test modules/chrome-extension-bridge/test/*.test.js`). Not installed by `install.sh`; no LaunchAgent yet. Known limit: the extension cannot clear cookies, so the prior-cookie delete step is skipped.
 - Docs: the GitHub repository name is `latch-mac-automation`. Requests to the previous name redirect. LaunchAgent labels, installed paths, script filenames, and `VERSION` / `KIT_VERSION` / `TOOLCHAIN_VERSION` are unchanged.
 
 ## 1.7.0 — 2026-11-27

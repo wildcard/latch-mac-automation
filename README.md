@@ -24,6 +24,10 @@ NODE_BIN="$(command -v node)" modules/cdp-session-refresh/install-launchagent.sh
 
 That installer copies the module and writes LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` with file logs. It does not load the job unless `INSTALL_LOAD=1`, and only after `config.json` is mode `0600` and `playwright-core` is installed. The plist sets `ThrottleInterval` to 60. A config, dependency, or foreign-client failure in the daemon exits 0 so launchd does not restart it. The daemon refuses a symlink, a config file with group or world permission bits, and a config owned by another user. `--check` requires `CDP_CONFIG` and does not accept the example defaults. Default `install.sh` does not load this job.
 
+### Chrome extension bridge (opt-in, untested against a live Chrome)
+
+`modules/chrome-extension-bridge/` does the same job as the CDP session refresh without `chrome://inspect` remote debugging, so Chrome never shows "Allow remote debugging?". It connects through the Playwright Extension in token mode (`connectOverCDP('extension://chrome/<profile>')`, Playwright 1.66 alpha), keeps the guards (exact-email account chooser, profile account guard, exact-host cookie filter, mode-`0600` size-capped state file, lock, reconnect with backoff, no token or cookie logging), and reads every site and account value from a private config file. It is not installed by `install.sh`, has no LaunchAgent yet, and has only run against mocks. See [its README](modules/chrome-extension-bridge/README.md) for setup, the Chrome warning bar and the known limits, and [MIGRATION.md](modules/chrome-extension-bridge/MIGRATION.md) for the cutover and rollback.
+
 ### Permissions doctor
 
 `modules/permissions-doctor/permissions-doctor.py` prints a read-only report. On macOS 27 and later it names Device Control, Data Access, and Screen & System Audio Recording. On earlier macOS it names Accessibility and Screen Recording. Full Disk Access is not required. On a headed Mac running macOS 27 or later, a failed `screencapture -x` is a failure because Screen & System Audio Recording is missing. On a headless Mac it stays a note. The System Events probe can raise a one-time Automation consent prompt. The doctor does not change settings.
@@ -261,6 +265,7 @@ CI-safe fixtures (no live app, no `open`, no `osascript`):
 python3 -m unittest discover -s . -p 'test_*.py'
 cd worker-beacon && npm test
 node --test modules/cdp-session-refresh/test/*.test.js
+node --test modules/chrome-extension-bridge/test/*.test.js
 ```
 
 Python tests run with `python3 -m unittest`, not pytest.

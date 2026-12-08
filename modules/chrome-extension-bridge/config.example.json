@@ -1,0 +1,29 @@
+{
+  "STATE_DIR": "~/Library/Application Support/Latch/chrome-extension-bridge/state",
+  "WORK_EMAIL": "user@example.com",
+  "CHROME_PROFILE_DIR": "Profile 1",
+  "KEYCHAIN_SERVICE": "latch-pw-ext-token",
+  "KEYCHAIN_ACCOUNT": "latch",
+  "TAB_GROUP_TITLE": "Latch",
+  "LEGACY_LOCK_FILE": "",
+  "SSO_PROVIDER_HOST_SUFFIXES": ["sso.example.com"],
+  "SSO_BUTTON_SELECTORS": [
+    "button:has-text(\"Continue with Google\")",
+    "a:has-text(\"Google\")"
+  ],
+  "REFRESH_INTERVAL_MIN": 40,
+  "NEAR_EXPIRY_MIN": 15,
+  "MAX_STATE_BYTES": 131072,
+  "TARGETS": [
+    {
+      "NAME": "example-preview",
+      "SIGN_IN_URL": "https://preview.example.com/?signin=1",
+      "COOKIE_HOST_SUFFIX": "example.com",
+      "EXCLUDE_HOST_SUFFIXES": ["live.example.com"],
+      "COOKIE_NAMES": ["session"],
+      "SAVE_SCOPE": "named",
+      "OUTPUT_PATH": "example-preview-state.json",
+      "VERIFY_URLS": ["https://preview.example.com/"]
+    }
+  ]
+}
