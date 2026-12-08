@@ -35,6 +35,8 @@ export function parseArgs(argv, env = process.env) {
 // Next attempt is due when forced, first run, near expiry, on the interval, or after the failure backoff (5 min doubling to 60).
 export function isDue(st, { force, now, intervalMin, nearExpiryMin }) {
   if (force || st.lastAttempt === 0) return true;
+  // The site kept a still-valid cookie and did not re-issue it: nothing to do until that cookie expires.
+  if (st.retryAt) return now >= st.retryAt;
   const backoffMs = Math.min(60, 5 * 2 ** Math.max(0, st.failStreak - 1)) * 60 * 1000;
   if (st.failStreak > 0) return now - st.lastAttempt > backoffMs;
   if (st.expiresMs > 0 && st.expiresMs - now < nearExpiryMin * 60 * 1000) return true;
@@ -75,7 +77,7 @@ async function main() {
   let stopping = false;
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => { stopping = true; lock.release(); process.exit(0); });
 
-  const states = new Map(config.targets.map((t) => [t.name, { lastAttempt: 0, failStreak: 0, expiresMs: 0, meta: null }]));
+  const states = new Map(config.targets.map((t) => [t.name, { lastAttempt: 0, failStreak: 0, expiresMs: 0, retryAt: 0, meta: null }]));
   let context = null;
   let browser = null;
 
@@ -99,7 +101,9 @@ async function main() {
       writeStatus();
       throw err;
     }
-    if (r.ok) { st.failStreak = 0; st.expiresMs = r.meta.expiresMs; st.meta = r.meta; } else { st.failStreak++; st.meta = { lastError: r.error, at: new Date().toISOString() }; }
+    if (r.ok) { st.failStreak = 0; st.retryAt = 0; st.expiresMs = r.meta.expiresMs; st.meta = r.meta; }
+    else if (r.error === "valid_cookie_not_reissued") { st.failStreak = 0; st.retryAt = r.validUntilMs + 15000; st.meta = { waitingForExpiry: true, retryAt: new Date(st.retryAt).toISOString(), at: new Date().toISOString() }; }
+    else { st.failStreak++; st.retryAt = 0; st.meta = { lastError: r.error, at: new Date().toISOString() }; }
     writeStatus();
   };
 

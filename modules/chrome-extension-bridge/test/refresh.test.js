@@ -22,17 +22,14 @@ const c = (name, value, domain, extra = {}) => ({ name, value, domain, path: "/"
 function fakeContext(cookieSequence) {
   let i = 0;
   const closed = [];
-  const routes = [];
   return {
     closed,
-    routes,
     cookies: async () => cookieSequence[Math.min(i++, cookieSequence.length - 1)],
     newCDPSession: async () => { throw new Error("Target.attachToTarget refused"); },
     newPage: async () => ({
-      route: async (matcher, handler) => { routes.push({ matcher, handler }); },
       goto: async () => {},
       url: () => "https://preview.example.com/",
-      waitForTimeout: async () => {},
+      waitForTimeout: async () => { await new Promise((r) => setTimeout(r, 5)); },
       close: async () => { closed.push(true); },
     }),
   };
@@ -81,23 +78,19 @@ test("log lines never contain cookie values", async () => {
   assert.ok(!lines.join("\n").includes("SUPERSECRETVALUE"));
 });
 
-test("cookie header strip: registered only for in-scope hosts, removes Cookie, keeps other headers", async () => {
+test("a still-valid cookie that the site does not re-issue reports when to retry and writes nothing", async () => {
   const { target, config } = mk();
-  const ctx = fakeContext([[], [c("session", "NEW", ".example.com")]]);
-  await refreshTarget({ context: ctx, config, target, log: quiet, ensureProfile: async () => {} });
-  assert.equal(ctx.routes.length, 1);
-  const { matcher, handler } = ctx.routes[0];
-  assert.ok(matcher(new URL("https://preview.example.com/x")));
-  assert.ok(!matcher(new URL("https://live.example.com/x")));
-  assert.ok(!matcher(new URL("https://accounts.google.com/")));
-  let sent;
-  await handler({ request: () => ({ headers: () => ({ Cookie: "a=b", "user-agent": "ua" }) }), continue: async (o) => { sent = o; } });
-  assert.deepEqual(sent.headers, { "user-agent": "ua" });
+  const old = c("session", "old", ".example.com");
+  const ctx = fakeContext([[old]]);
+  const r = await refreshTarget({ context: ctx, config, target, log: quiet, ensureProfile: async () => {}, waitMs: 60 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "valid_cookie_not_reissued");
+  assert.equal(r.validUntilMs, future * 1000);
+  assert.ok(!fs.existsSync(target.outputPath));
 });
 
-test("STRIP_COOKIE_HEADER false registers no route", async () => {
-  const { target, config } = mk({ STRIP_COOKIE_HEADER: false });
-  const ctx = fakeContext([[], [c("session", "NEW", ".example.com")]]);
-  await refreshTarget({ context: ctx, config, target, log: quiet, ensureProfile: async () => {} });
-  assert.equal(ctx.routes.length, 0);
+test("no cookie at all reports no_cookies", async () => {
+  const { target, config } = mk();
+  const r = await refreshTarget({ context: fakeContext([[]]), config, target, log: quiet, ensureProfile: async () => {}, waitMs: 60 });
+  assert.equal(r.error, "no_cookies");
 });

@@ -13,42 +13,35 @@ export function scopeFilter(target) {
 }
 
 // Returns { ok: true, meta } or { ok: false, error }. Throws only for guard failures (profile mismatch / unknown).
-export async function refreshTarget({ context, config, target, log, ensureProfile, fetchImpl = fetch, outputPath = target.outputPath, allowClick = true, control = false }) {
+export async function refreshTarget({ context, config, target, log, ensureProfile, fetchImpl = fetch, outputPath = target.outputPath, allowClick = true, control = false, waitMs }) {
   const inScope = scopeFilter(target);
   const names = new Set(target.cookieNames);
   const tag = `[${target.name}]`;
-  const prior = new Set((await context.cookies()).filter((c) => inScope(c) && names.has(c.name)).map((c) => c.value));
+  const before = (await context.cookies()).filter((c) => inScope(c) && names.has(c.name));
+  const prior = new Set(before.map((c) => c.value));
+  // A still-valid session cookie that the extension cannot delete may keep the site from re-issuing one (it skips the sign-in).
+  // Then a short wait is enough to find out, and the caller learns when the cookie expires.
+  const stillValidUntilMs = Math.max(0, ...before.filter((c) => c.expires > 0).map((c) => c.expires * 1000));
+  const hasValidCookie = stillValidUntilMs > Date.now() + 5000;
+  const patienceMs = waitMs ?? (hasValidCookie ? 25 * 1000 : WAIT_MS);
 
   const page = await context.newPage();
   let saved = null;
   try {
     // Best effort: delete prior session cookies so the sign-in mints new ones. The Playwright Extension refuses
     // Target.attachToTarget, so this usually fails there; freshness is then enforced by the prior-value check below.
-    let cleared = false;
     try {
       const cdp = await context.newCDPSession(page);
       for (const name of names) await cdp.send("Network.deleteCookies", { name, domain: `.${target.cookieHostSuffix}` });
       await cdp.detach().catch(() => {});
-      cleared = true;
       log("CLEARED_PRIOR_COOKIES", tag);
     } catch (err) {
       log("CLEAR_COOKIES_UNAVAILABLE", tag, err?.message || String(err));
     }
-    // The extension cannot delete cookies, so a still-valid session cookie would make the site skip the sign-in and no new
-    // cookie would be minted. Instead, drop the Cookie header on this tab's requests to in-scope hosts only. Nothing is
-    // deleted or added in the browser; the site simply sees a logged-out request, and its Set-Cookie replaces the old value.
-    if (!cleared && target.stripCookieHeader) {
-      await page.route((u) => hostInScope(u.hostname, target.cookieHostSuffix, target.excludeHostSuffixes), async (route) => {
-        const headers = { ...route.request().headers() };
-        for (const k of Object.keys(headers)) if (k.toLowerCase() === "cookie") delete headers[k];
-        await route.continue({ headers });
-      });
-      log("COOKIE_HEADER_STRIP_ON", tag);
-    }
     log("NAV_SIGN_IN", tag);
     await page.goto(target.signInUrl, { waitUntil: "commit", timeout: 30000 });
     const minExpiresMs = Date.now() + MIN_VALID_MS;
-    const deadline = Date.now() + WAIT_MS;
+    const deadline = Date.now() + patienceMs;
     let lastAt = "";
     while (Date.now() < deadline) {
       const cookies = await context.cookies();
@@ -88,6 +81,10 @@ export async function refreshTarget({ context, config, target, log, ensureProfil
     }
   } finally {
     try { await page.close(); } catch {}
+  }
+  if (!saved && hasValidCookie) {
+    log("REFRESH_WAITING_FOR_EXPIRY", tag, `validForMin=${Math.round((stillValidUntilMs - Date.now()) / 60000)}`);
+    return { ok: false, error: "valid_cookie_not_reissued", validUntilMs: stillValidUntilMs };
   }
   if (!saved) return { ok: false, error: "no_cookies" };
 

@@ -17,6 +17,13 @@ test("isDue: first run, forced, interval, near expiry, failure backoff", () => {
   assert.equal(isDue({ ...ok, failStreak: 3, lastAttempt: base.now - 21 * 60_000 }, { ...base, force: false }), true);
 });
 
+test("isDue: waiting for a cookie to expire holds until retryAt, force still runs", () => {
+  const st = { lastAttempt: base.now - 60_000, failStreak: 0, expiresMs: 0, retryAt: base.now + 600_000 };
+  assert.equal(isDue(st, { ...base, force: false }), false);
+  assert.equal(isDue(st, { ...base, force: true }), true);
+  assert.equal(isDue({ ...st, retryAt: base.now - 1 }, { ...base, force: false }), true);
+});
+
 test("parseArgs", () => {
   assert.deepEqual(parseArgs(["--check", "--config", "c.json"], {}), { check: true, once: false, noClick: false, keep: false, outputDir: "", target: "", config: "c.json" });
   const o = parseArgs(["--once", "--output-dir", "/tmp/x", "--target", "t", "--no-click", "--keep", "--config", "c.json"], {});
