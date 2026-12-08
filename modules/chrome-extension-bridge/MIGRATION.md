@@ -2,7 +2,9 @@
 
 Use this when a daemon already refreshes a session through `chrome://inspect` remote debugging (for example [`../cdp-session-refresh`](../cdp-session-refresh) or a local variant) and you want to stop the per-connection prompt. Placeholders: `$STATE` is your `STATE_DIR`, `$CFG` your private config file, `$NODE` your Node binary, `$OLD_LOCK` the old daemon's lock file.
 
-Nothing here has been run against a live Chrome yet.
+Only the connect, guard and `--once` dry-run steps have been run against a live Chrome. The cutover itself has not.
+
+**Read before cutting over.** The old daemon refreshes early by deleting the session cookie. This bridge cannot. For a site that will not issue a new cookie while the old one is valid, cutover replaces refresh-before-expiry with refresh-after-expiry, so consumers see a short window of expired cookies each cycle. Test with `--once --no-click` first.
 
 ## 0. Before you touch the old daemon
 1. Complete [Setup](README.md#setup) steps 1 to 7. Step 6 (`--check`) and step 7 (smoke test) do not stop the old daemon.

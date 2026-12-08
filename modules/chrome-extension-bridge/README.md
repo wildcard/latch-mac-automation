@@ -1,6 +1,6 @@
 # Chrome extension bridge (opt-in)
 
-> **Status: untested against a live Chrome yet.** The code is covered by mocked unit tests (`npm test`, no Chrome, no network). It has not connected to a real browser. Treat the first run as a trial and follow [MIGRATION.md](MIGRATION.md). Not installed by `install.sh`.
+> **Status: smoke-tested live; refresh partly verified.** Verified on one Mac (Chrome 158, Playwright Extension 0.7.0, token mode): connecting raises no prompt, repeat connects never re-prompt, the profile and Google account guard passes, the account-probe selectors work, `--once` dry runs export a fresh, in-scope session cookie that authenticates a headless fetch (and is rejected without it), and client tabs close on disconnect. **Not verified:** a refresh that needs the sign-in redirect, because the extension cannot clear cookies and the sites tested do not re-issue a cookie while the old one is still valid (see Known limits); the debugging infobar on the controlled tab; surviving a Chrome restart; a long daemon run. Not installed by `install.sh`. Follow [MIGRATION.md](MIGRATION.md).
 
 A long-lived Node daemon that keeps a site session fresh in the operator's everyday, signed-in Chrome profile, and writes a Playwright storage-state file (`{cookies, origins: []}`). It is the successor to [`../cdp-session-refresh`](../cdp-session-refresh) for machines where the remote-debugging prompt is the problem.
 
@@ -71,10 +71,12 @@ What it adds on top: the connection and token handling, a profile account guard,
 
 ## Known limits
 
-- **Cookie clearing.** The extension refuses `Target.attachToTarget`, `Storage.setCookies`/`clearCookies` and `Network.clearBrowserCookies`. The step that deletes prior session cookies before sign-in therefore usually fails with this connection and is logged as `CLEAR_COOKIES_UNAVAILABLE`. Freshness is still enforced because an exported cookie must have a new value. If a site does not issue a new cookie without the clear, this module cannot refresh it until the extension is replaced by one that has the `cookies` permission.
+- **Cookie clearing.** The extension refuses `Target.attachToTarget`, `Storage.setCookies`/`clearCookies` and `Network.clearBrowserCookies`, so prior session cookies cannot be deleted before sign-in (logged as `CLEAR_COOKIES_UNAVAILABLE`). Stripping the `Cookie` request header with a Fetch route also does not work in Chrome 158, so that approach was dropped. Some sites do not issue a new session cookie while the old one is still valid. In that case the target reports `valid_cookie_not_reissued` with the time the cookie expires, and the daemon retries shortly after that time. Result: a short gap per cookie lifetime instead of a refresh before expiry. Until the extension is replaced by one with the `cookies` permission, the module cannot refresh such a site early.
+- **Re-issue is site-dependent.** On the same site, one dry run returned a new cookie while a cookie from another tool was still valid, and later runs did not while the module's own cookie was valid. The cause is not established.
+- **`--once` flags.** `--once`, `--output-dir DIR`, `--target ID`, `--no-click`, `--keep` run a single refresh into a temporary directory and delete it unless `--keep`. Use `--no-click` to skip CDP clicks. Clicks have not been exercised live.
 - **Alpha Playwright.** `connectOverCDP('extension://chrome/<profile>')` exists in the Playwright 1.66 alpha line, not in stable 1.65.x. `package.json` pins `playwright-core@1.66.0-alpha-2026-12-06` exactly. The API can change before 1.66 is released.
 - **Token mode opens a new tab only.** The client cannot take over tabs the person already has open. Pages that embed another extension's frame (`chrome-extension://`, `chrome://`) make Chrome detach the debugger.
-- **Account probe selectors** for the Google account page are best-effort and unverified against a live page. If they miss, the guard fails closed and nothing is exported; the smoke test shows it first.
+- **Account probe selectors** for the Google account page worked on the page layout seen at test time. If Google changes it, the guard fails closed and nothing is exported; the smoke test shows it first.
 - **macOS only** for the Keychain lookup (`/usr/bin/security`).
 - No LaunchAgent is provided yet.
 
