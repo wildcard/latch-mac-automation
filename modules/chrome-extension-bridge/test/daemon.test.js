@@ -18,7 +18,9 @@ test("isDue: first run, forced, interval, near expiry, failure backoff", () => {
 });
 
 test("parseArgs", () => {
-  assert.deepEqual(parseArgs(["--check", "--config", "c.json"], {}), { check: true, config: "c.json" });
+  assert.deepEqual(parseArgs(["--check", "--config", "c.json"], {}), { check: true, once: false, noClick: false, keep: false, outputDir: "", target: "", config: "c.json" });
+  const o = parseArgs(["--once", "--output-dir", "/tmp/x", "--target", "t", "--no-click", "--keep", "--config", "c.json"], {});
+  assert.deepEqual([o.once, o.outputDir, o.target, o.noClick, o.keep], [true, "/tmp/x", "t", true, true]);
   assert.equal(parseArgs([], { CHROME_EXT_BRIDGE_CONFIG: "e.json" }).config, "e.json");
   assert.throws(() => parseArgs(["--nope"], {}), { code: "EUSAGE" });
 });

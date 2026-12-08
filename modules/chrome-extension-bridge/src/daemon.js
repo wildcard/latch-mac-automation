@@ -2,10 +2,11 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.js";
-import { assertWorkProfile } from "./account.js";
+import { makeProfileGuard } from "./account.js";
 import { connectExtension } from "./connect.js";
 import { acquireLock } from "./lock.js";
 import { makeLogger } from "./log.js";
+import { runOnce } from "./once.js";
 import { refreshTarget } from "./refresh.js";
 import { writePrivateFile } from "./state-file.js";
 import { tokenPresent } from "./token.js";
@@ -17,10 +18,15 @@ const BACKOFF_CAP_MS = 5 * 60 * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function parseArgs(argv, env = process.env) {
-  const out = { check: false, config: env.CHROME_EXT_BRIDGE_CONFIG || "" };
+  const out = { check: false, once: false, noClick: false, keep: false, outputDir: "", target: "", config: env.CHROME_EXT_BRIDGE_CONFIG || "" };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--check") out.check = true;
     else if (argv[i] === "--config") out.config = argv[++i] || "";
+    else if (argv[i] === "--once") out.once = true;
+    else if (argv[i] === "--no-click") out.noClick = true;
+    else if (argv[i] === "--keep") out.keep = true;
+    else if (argv[i] === "--output-dir") out.outputDir = argv[++i] || "";
+    else if (argv[i] === "--target") out.target = argv[++i] || "";
     else throw Object.assign(new Error(`unknown argument ${argv[i]}`), { code: "EUSAGE" });
   }
   return out;
@@ -38,7 +44,7 @@ export function isDue(st, { force, now, intervalMin, nearExpiryMin }) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.config) {
-    console.error("usage: node src/daemon.js [--check] --config <config.json>   (or set CHROME_EXT_BRIDGE_CONFIG)");
+    console.error("usage: node src/daemon.js [--check | --once --output-dir <dir> [--target <name>] [--no-click] [--keep]] --config <config.json>   (or set CHROME_EXT_BRIDGE_CONFIG)");
     process.exit(64);
   }
   const config = loadConfig(args.config);
@@ -51,6 +57,12 @@ async function main() {
     const tok = tokenPresent({ service: config.keychainService, account: config.keychainAccount });
     console.log(`CONFIG_OK targets=${config.targets.length} token=${tok ? "present" : "missing"} playwright-core=${dep ? "installed" : "missing"}`);
     process.exit(tok && dep ? 0 : 1);
+  }
+
+  if (args.once) {
+    // One-shot dry run: separate output dir and lock, no status file, no trigger file, no reconnect loop.
+    const results = await runOnce(config, { outputDir: args.outputDir, targetName: args.target, allowClick: !args.noClick, keep: args.keep }, log);
+    process.exit(results.every((r) => r.ok) ? 0 : 1);
   }
 
   fs.mkdirSync(config.stateDir, { recursive: true, mode: 0o700 });
@@ -66,7 +78,6 @@ async function main() {
   const states = new Map(config.targets.map((t) => [t.name, { lastAttempt: 0, failStreak: 0, expiresMs: 0, meta: null }]));
   let context = null;
   let browser = null;
-  let profileOkAt = 0;
 
   const writeStatus = () => {
     const targets = {};
@@ -74,19 +85,7 @@ async function main() {
     try { writePrivateFile(config.statusFile, JSON.stringify({ pid: process.pid, updatedAt: new Date().toISOString(), targets }, null, 2), 262144); } catch (e) { log("STATUS_WRITE_ERR", e?.code || ""); }
   };
 
-  // Profile guard: the profile must hold exactly the configured work account before any export. Cached 30 min.
-  const ensureProfile = async () => {
-    if (Date.now() - profileOkAt < PROFILE_RECHECK_MS) return;
-    try {
-      const email = await assertWorkProfile(context, config.workEmail);
-      profileOkAt = Date.now();
-      log("PROFILE_GUARD_OK", `email=${email}`);
-    } catch (err) {
-      if (err?.code === "MISMATCH") { log("PROFILE_GUARD_ABORT", err.message); process.exit(2); }
-      log("PROFILE_GUARD_FAIL_CLOSED", err?.message || String(err));
-      throw new Error("profile guard could not confirm the configured account");
-    }
-  };
+  const ensureProfile = makeProfileGuard({ getContext: () => context, email: config.workEmail, log, onMismatch: () => process.exit(2) });
 
   const runTarget = async (target, force) => {
     const st = states.get(target.name);
@@ -110,7 +109,7 @@ async function main() {
     context = browser.contexts()[0];
     log("CONNECTED", `contexts=${browser.contexts().length}`);
     if (!context) throw new Error("no browser context");
-    profileOkAt = 0;
+    ensureProfile.reset();
     await ensureProfile();
     for (const t of config.targets) await runTarget(t, true);
 

@@ -13,7 +13,7 @@ export function scopeFilter(target) {
 }
 
 // Returns { ok: true, meta } or { ok: false, error }. Throws only for guard failures (profile mismatch / unknown).
-export async function refreshTarget({ context, config, target, log, ensureProfile, fetchImpl = fetch }) {
+export async function refreshTarget({ context, config, target, log, ensureProfile, fetchImpl = fetch, outputPath = target.outputPath, allowClick = true, control = false }) {
   const inScope = scopeFilter(target);
   const names = new Set(target.cookieNames);
   const tag = `[${target.name}]`;
@@ -50,7 +50,9 @@ export async function refreshTarget({ context, config, target, log, ensureProfil
       let host = "";
       try { host = new URL(url).hostname; } catch {}
       try {
-        if (config.ssoProviderHostSuffixes.some((s) => host === s || host.endsWith(`.${s}`))) {
+        if (!allowClick) {
+          if (host === "accounts.google.com" || config.ssoProviderHostSuffixes.some((s) => host === s || host.endsWith(`.${s}`))) log("CLICK_SKIPPED", tag, `host=${host}`);
+        } else if (config.ssoProviderHostSuffixes.some((s) => host === s || host.endsWith(`.${s}`))) {
           if (await clickFirstVisible(page, config.ssoButtonSelectors.join(", "), "CLICK_SSO_PROVIDER", log)) {
             await page.waitForTimeout(2500);
             continue;
@@ -79,7 +81,7 @@ export async function refreshTarget({ context, config, target, log, ensureProfil
   await ensureProfile();
   let file;
   try {
-    file = writeState(target.outputPath, saved, inScope, config.maxStateBytes);
+    file = writeState(outputPath, saved, inScope, config.maxStateBytes);
   } catch (err) {
     log("REFRESH_FAILED_WRITE", tag, err?.code || "");
     return { ok: false, error: err?.code || "write_failed" };
@@ -95,12 +97,20 @@ export async function refreshTarget({ context, config, target, log, ensureProfil
       statuses[host] = "ERR";
     }
   }
+  // Optional negative control: the same URLs without cookies, to show the exported cookies are what changes the response.
+  const controlStatuses = {};
+  if (control) {
+    for (const u of target.verifyUrls) {
+      try { controlStatuses[new URL(u).hostname] = (await fetchImpl(u, { redirect: "manual" })).status; } catch { controlStatuses[new URL(u).hostname] = "ERR"; }
+    }
+  }
   const primary = saved.find((c) => names.has(c.name) && c.expires > 0);
   const meta = {
     updatedAt: new Date().toISOString(),
-    file: { path: target.outputPath, ...file },
+    file: { path: outputPath, ...file },
     cookies: saved.map((c) => ({ name: c.name, domain: c.domain, expires: c.expires > 0 ? new Date(c.expires * 1000).toISOString() : "session" })),
     statuses,
+    ...(control ? { controlStatuses } : {}),
     expiresMs: primary ? primary.expires * 1000 : 0,
   };
   log("REFRESH_OK", tag, JSON.stringify({ file: { sizeBytes: file.sizeBytes, mode: file.mode }, cookies: meta.cookies.map((c) => c.name), statuses }));

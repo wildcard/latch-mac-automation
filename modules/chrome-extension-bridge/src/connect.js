@@ -14,6 +14,8 @@ export async function connectExtension(config, { log, timeout = 120000 } = {}) {
       "x-playwright-extension-background": "true",
       "x-playwright-extension-tab-group-title": config.tabGroupTitle,
       "x-playwright-extension-client-name": "Latch",
+      // Without this the client's blank tab stays behind in a grey group after every disconnect.
+      "x-playwright-extension-close-tabs-on-disconnect": "true",
     },
   });
 }

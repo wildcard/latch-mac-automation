@@ -42,3 +42,23 @@ export async function assertWorkProfile(context, expectedEmail) {
     code: r.state === "mismatch" ? "MISMATCH" : "UNKNOWN",
   });
 }
+
+// Profile guard factory shared by the daemon and the one-shot run. The result is cached for `recheckMs`.
+// MISMATCH calls onMismatch (the daemon exits 2); UNKNOWN throws so nothing is exported.
+export function makeProfileGuard({ getContext, email, log, onMismatch, recheckMs = 30 * 60 * 1000 }) {
+  let okAt = 0;
+  const ensure = async () => {
+    if (Date.now() - okAt < recheckMs) return;
+    try {
+      const found = await assertWorkProfile(getContext(), email);
+      okAt = Date.now();
+      log("PROFILE_GUARD_OK", `email=${found}`);
+    } catch (err) {
+      if (err?.code === "MISMATCH") { log("PROFILE_GUARD_ABORT", err.message); onMismatch(err); }
+      log("PROFILE_GUARD_FAIL_CLOSED", err?.message || String(err));
+      throw new Error("profile guard could not confirm the configured account");
+    }
+  };
+  ensure.reset = () => { okAt = 0; };
+  return ensure;
+}
