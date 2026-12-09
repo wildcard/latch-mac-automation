@@ -1,16 +1,16 @@
 # Latch Mac toolchain
 
-Mac-side toolkit for a Mac automation assistant. It covers Mac automation and computer-use connectivity continuity. The heal core is the existing local-exec self-heal LaunchAgent. Release 1.7.0 adds two opt-in modules and a [rename plan](docs/1.7.0/RENAME-PLAN.md). The GitHub repository is `latch-mac-automation`. The previous name redirects.
+Mac-side toolkit for a Mac automation assistant. It covers Mac automation and computer-use connectivity continuity. The heal core is the existing local-exec self-heal LaunchAgent. Release 1.7.0 added two opt-in modules and a [rename plan](docs/1.7.0/RENAME-PLAN.md). The GitHub repository is `latch-mac-automation`. The previous name redirects.
 
-**Toolchain:** `TOOLCHAIN_VERSION` (current **1.7.0**). **Heal core:** `VERSION` / `KIT_VERSION` stay **1.6.0**.
+**Toolchain:** `TOOLCHAIN_VERSION` (current **1.8.0**). **Heal core:** `VERSION` / `KIT_VERSION` stay **1.6.0**.
 
-`KIT_VERSION` is copied into `last.json` on every heal tick. Leaving it at 1.6.0 keeps that installed behavior unchanged. The new modules report 1.7.0.
+`KIT_VERSION` is copied into `last.json` on every heal tick. Leaving it at 1.6.0 keeps that installed behavior unchanged. The toolchain modules report the toolchain version (1.8.0 adds the Chrome extension bridge).
 
 The heal LaunchAgent runs **on the Mac** and gently relaunches [Grok Bot](https://grok.com) when local readiness signals say the desktop session is down or stuck.
 
 It does not need a cloud shell. Once the desktop link is gone, a remote agent cannot install or run this for you — it has to already be loaded.
 
-## Opt-in modules (1.7.0)
+## Opt-in modules (1.7.0, bridge added in 1.8.0)
 
 Neither module is installed by `install.sh`. The heal LaunchAgent label stays `com.latch.grok-bot-local-exec-heal`.
 
@@ -23,6 +23,10 @@ NODE_BIN="$(command -v node)" modules/cdp-session-refresh/install-launchagent.sh
 ```
 
 That installer copies the module and writes LaunchAgent label `com.latch.mac-toolchain.cdp-session-refresh` with file logs. It does not load the job unless `INSTALL_LOAD=1`, and only after `config.json` is mode `0600` and `playwright-core` is installed. The plist sets `ThrottleInterval` to 60. A config, dependency, or foreign-client failure in the daemon exits 0 so launchd does not restart it. The daemon refuses a symlink, a config file with group or world permission bits, and a config owned by another user. `--check` requires `CDP_CONFIG` and does not accept the example defaults. Default `install.sh` does not load this job.
+
+### Chrome extension bridge (opt-in, 1.8.0)
+
+`modules/chrome-extension-bridge/` does the same job as the CDP session refresh without `chrome://inspect` remote debugging, so Chrome never shows "Allow remote debugging?". It connects through the Playwright Extension in token mode (`connectOverCDP('extension://chrome/<profile>')`, Playwright 1.66 alpha), keeps the guards (exact-email account chooser, profile account guard, exact-host cookie filter, mode-`0600` size-capped state file, lock, reconnect with backoff, no token or cookie logging), and reads every site and account value from a private config file. It is not installed by `install.sh`, has no LaunchAgent yet. Connect, the profile guard, page-level clicks and typing, and a long run with reconnects were verified on one live Mac; refresh that needs a sign-in redirect was not, because the extension cannot clear or set cookies and some sites do not re-issue a still-valid cookie. See [its README](modules/chrome-extension-bridge/README.md) for setup, the Chrome warning bar and the known limits, and [MIGRATION.md](modules/chrome-extension-bridge/MIGRATION.md) for the cutover and rollback.
 
 ### Permissions doctor
 
@@ -261,6 +265,7 @@ CI-safe fixtures (no live app, no `open`, no `osascript`):
 python3 -m unittest discover -s . -p 'test_*.py'
 cd worker-beacon && npm test
 node --test modules/cdp-session-refresh/test/*.test.js
+node --test modules/chrome-extension-bridge/test/*.test.js
 ```
 
 Python tests run with `python3 -m unittest`, not pytest.
